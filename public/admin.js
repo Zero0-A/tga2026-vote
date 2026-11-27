@@ -13,7 +13,7 @@
     if (cloud || sdkLoading) return;
     sdkLoading = true;
     const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js';
+    script.src = '/vendor/workbuddy-cloud-sdk.js';
     script.onload = () => {
       try {
         cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
