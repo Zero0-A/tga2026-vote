@@ -10,7 +10,6 @@ const urlField = document.querySelector('#shareUrl');
 const sans = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
 let revision = 0;
 let imageUrl;
-let imageFile;
 
 async function loadImage(src) {
   if (!src) return null;
@@ -70,26 +69,22 @@ function drawTicketPaper(ctx, mark, width, top, height) {
   ctx.restore();
 }
 
-async function drawTicket({ choices, total, synced, closed, dayEnd }) {
-  const [qr, hero, mark, thumbs] = await Promise.all([
+async function drawTicket({ award, name, cover, closed, dayEnd }, selection) {
+  const [qr, hero, mark, thumb] = await Promise.all([
     loadImage('/brand/vote-site-qr.png'),
     loadImage('/brand/suyou-awards-stage.jpg').catch(() => null),
     loadImage('/brand/suyou-fold.svg').catch(() => null),
-    Promise.all(choices.map(({ cover }) => loadImage(cover).catch(() => null)))
+    loadImage(cover).catch(() => null)
   ]);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const nameFont = 'bold 22px ' + sans;
+  const nameFont = (name ? 'bold 22px ' : '15px ') + sans;
   ctx.font = nameFont;
-  const rows = choices.map(({ name }, i) => {
-    const x = thumbs[i] ? 90 : 22;
-    const lines = wrapName(ctx, name, 338 - x);
-    return { x, lines, height: 82 + (lines.length - 1) * 28 };
-  });
+  const textX = thumb ? 90 : 22;
+  const lines = wrapName(ctx, selection, 338 - textX);
   const width = 360;
   const headerHeight = 112;
-  const listHeight = rows.reduce((sum, row) => sum + row.height, 0);
-  const footerTop = headerHeight + (rows.length ? listHeight : 64);
+  const footerTop = headerHeight + 82 + (lines.length - 1) * 28;
   const height = footerTop + 102;
   canvas.width = width * 2;
   canvas.height = height * 2;
@@ -115,26 +110,12 @@ async function drawTicket({ choices, total, synced, closed, dayEnd }) {
   text('2026 年度游戏票选', 22, 95, '600 13px ' + sans, '#d8bde9');
 
   drawTicketPaper(ctx, mark, width, headerHeight, height - headerHeight);
-  if (!choices.length) {
-    const note = !synced ? '投票记录暂未同步' : closed ? '本次票选已结束' : '今天还没有投票';
-    text(note, 22, headerHeight + 38, '15px ' + sans, '#624d6f');
+  if (thumb) {
+    const size = Math.min(thumb.width, thumb.height);
+    ctx.drawImage(thumb, (thumb.width - size) / 2, (thumb.height - size) / 2, size, size, 22, headerHeight + 14, 54, 54);
   }
-  let top = headerHeight;
-  choices.forEach(({ award }, i) => {
-    const { x, lines, height: rowHeight } = rows[i];
-    if (i > 0) {
-      ctx.fillStyle = '#cdbbd6';
-      ctx.fillRect(22, top, 316, 1);
-    }
-    if (thumbs[i]) {
-      const img = thumbs[i];
-      const size = Math.min(img.width, img.height);
-      ctx.drawImage(img, (img.width - size) / 2, (img.height - size) / 2, size, size, 22, top + 14, 54, 54);
-    }
-    text(award, x, top + 30, '13px ' + sans, '#6d527c');
-    lines.forEach((line, j) => text(line, x, top + 58 + j * 28, nameFont, '#301b3d'));
-    top += rowHeight;
-  });
+  text(award, textX, headerHeight + 30, '13px ' + sans, '#6d527c');
+  lines.forEach((line, i) => text(line, textX, headerHeight + 58 + i * 28, nameFont, '#301b3d'));
 
   ctx.strokeStyle = '#947aa4';
   ctx.setLineDash([3, 4]);
@@ -151,10 +132,8 @@ async function drawTicket({ choices, total, synced, closed, dayEnd }) {
   }
   ctx.restore();
   const date = new Date(dayEnd - 1).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }).replaceAll('-', '.');
-  const count = synced || choices.length ? choices.length : '—';
-  const progressText = '今日已投 ' + count + (total ? ' / ' + total : '');
   text(closed ? '扫码查看票选' : '扫码参与票选', 22, footerTop + 46, 'bold 15px ' + sans, '#4f395e');
-  text(date + '  ·  ' + progressText, 22, footerTop + 69, '12px ' + sans, '#624d6f');
+  text(date, 22, footerTop + 69, '12px ' + sans, '#624d6f');
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(qr, 256, footerTop + 10, 82, 82);
   return new Promise((resolve, reject) => canvas.toBlob(
@@ -165,41 +144,54 @@ async function drawTicket({ choices, total, synced, closed, dayEnd }) {
 function resetImage() {
   if (imageUrl) URL.revokeObjectURL(imageUrl);
   imageUrl = null;
-  imageFile = null;
+  share.onclick = null;
+  share.disabled = false;
   poster.removeAttribute('src');
   save.removeAttribute('href');
   poster.hidden = save.hidden = share.hidden = true;
-}
-
-export function copyShareCard(ballotReady) {
-  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
-    throw new Error('Image clipboard unavailable');
-  }
-  // Start the write during the click. The PNG can finish rendering afterwards.
-  const item = new ClipboardItem({ 'image/png': ballotReady.then(drawTicket) });
-  return navigator.clipboard.write([item]);
-}
-
-export async function renderShareCard(ballot, allowNativeShare) {
-  const current = ++revision;
-  resetImage();
   progress.hidden = false;
   progress.textContent = '正在生成投票卡…';
+  status.textContent = '';
+}
+
+async function sharePreview(blob, mobileFile) {
+  const current = revision;
+  share.disabled = true;
   try {
-    const blob = await drawTicket(ballot);
+    if (mobileFile) {
+      await navigator.share({ files: [mobileFile], title: '我的投票 · 溯游工作室' });
+    } else {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      if (current === revision) status.textContent = '已复制分享卡片';
+    }
+  } catch (error) {
+    if (current !== revision || (mobileFile && error.name === 'AbortError')) return;
+    share.hidden = true;
+    save.hidden = false;
+    status.textContent = mobileFile ? '可保存卡片后分享' : '未能自动复制，可右键复制图片或保存卡片。';
+  } finally {
+    if (current === revision) share.disabled = false;
+  }
+}
+
+export async function renderShareCard(ballot, desktopShare) {
+  const current = ++revision;
+  resetImage();
+  try {
+    const selection = ballot.name || (!ballot.synced ? '投票记录暂未同步' : ballot.closed ? '本项未投票' : '尚未选择');
+    const blob = await drawTicket(ballot, selection);
     if (current !== revision || !dialog.open) return;
     imageUrl = URL.createObjectURL(blob);
-    const summary = ballot.synced || ballot.choices.length
-      ? '今日已投 ' + ballot.choices.length + ' 项'
-      : '投票记录暂未同步';
-    poster.alt = ['我的投票', ...ballot.choices.map(c => c.award + '：' + c.name), summary, '扫码打开票选网站'].join('。');
+    poster.alt = '我的投票。' + ballot.award + '：' + selection + '。扫码打开票选网站';
     poster.src = save.href = imageUrl;
-    if (allowNativeShare && typeof File === 'function' && navigator.share && navigator.canShare) {
-      imageFile = new File([blob], '我的投票.png', { type: 'image/png' });
+    let mobileFile;
+    if (!desktopShare && typeof File === 'function' && navigator.share && navigator.canShare) {
+      mobileFile = new File([blob], '我的投票.png', { type: 'image/png' });
     }
-    const canShare = imageFile && navigator.canShare({ files: [imageFile] });
+    const canShare = desktopShare || (mobileFile && navigator.canShare({ files: [mobileFile] }));
     save.hidden = canShare;
     share.hidden = !canShare;
+    if (canShare) share.onclick = () => sharePreview(blob, mobileFile);
     progress.hidden = true;
     poster.hidden = false;
   } catch {
@@ -207,16 +199,6 @@ export async function renderShareCard(ballot, allowNativeShare) {
   }
 }
 
-share.addEventListener('click', async () => {
-  try {
-    await navigator.share({ files: [imageFile], title: '我的投票 · 溯游工作室' });
-  } catch (error) {
-    if (error.name === 'AbortError') return;
-    share.hidden = true;
-    save.hidden = false;
-    status.textContent = '可保存卡片后分享';
-  }
-});
 document.querySelector('#shareCopy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(siteUrl);
@@ -232,7 +214,6 @@ document.querySelector('#shareCopy').addEventListener('click', async () => {
 dialog.addEventListener('close', () => {
   revision++;
   resetImage();
-  status.textContent = '';
   urlField.hidden = true;
   dialog.querySelector('.share-preview').scrollTop = 0;
 });
