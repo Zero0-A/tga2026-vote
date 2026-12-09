@@ -98,11 +98,15 @@
     const heading = element('header', 'award-heading');
     heading.append(element('p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票')));
     if (winner?.en && winner.en !== winner.name) heading.append(element('p', 'award-original', winner.en));
-    feature.append(heading);
+    feature.append(masthead, heading);
     if (winner) {
       const art = element('div', 'award-art');
       const poster = cover(winner, 'award-thumb');
       poster.alt = winner.name + '配图';
+      const wideCover = winner.id === 'gta6';
+      poster.width = wideCover ? 1440 : 1080;
+      poster.height = wideCover ? 810 : 1080;
+      if (wideCover) feature.classList.add('has-wide-cover');
       if (category.id !== 'goty') poster.loading = 'lazy';
       art.append(poster);
       feature.append(art);
@@ -111,17 +115,21 @@
     const labels = { 'best-performance': '饰演角色', 'best-esports-athlete': '参赛项目', 'best-esports-team': '赛区',
       'content-creator': '身份', 'best-user-creation': '创作团队' };
     const studio = info.studio || nominee?.sub;
-    if (studio) caption.append(element('p', 'award-studio', (labels[category.id] || '制作公司') + ' · ' + studio));
+    const credits = element('div', 'award-credits');
+    if (studio) {
+      const credit = element('p', 'award-studio');
+      credit.append(element('span', 'award-section-label', labels[category.id] || '制作公司'), studio);
+      credits.append(credit);
+    }
     if (winner) {
-      const metrics = element('div', 'award-metrics');
       const tally = element('div', 'award-tally');
       tally.append(
         element('span', 'award-section-label', '社团得票'),
         element('strong', 'award-tally-value', fmt.format(winner.votes)),
         element('span', 'award-tally-unit', '票'),
-        element('span', 'award-tally-share', fmt.format(winner.pct) + '%')
+        element('span', 'award-tally-share', '占本奖项 ' + fmt.format(winner.pct) + '%')
       );
-      metrics.append(tally);
+      heading.append(tally);
       if (info.score) {
         const score = info.score;
         const badge = element('a', 'award-score');
@@ -137,12 +145,12 @@
         source.append(emblem, 'Metacritic', element('small', '', [score.platform,
           score.criticReviewCount ? fmt.format(score.criticReviewCount) + ' 篇评测' : ''].filter(Boolean).join(' · ')));
         badge.append(value, source);
-        metrics.append(badge);
+        credits.append(badge);
       } else if (info.metacriticPending) {
-        metrics.append(element('span', 'award-studio', 'Metacritic 暂无媒体分'));
+        credits.append(element('span', 'award-studio', 'Metacritic 暂无媒体分'));
       }
-      caption.append(metrics);
     }
+    if (credits.childElementCount) caption.append(credits);
     const intro = info.officialIntro || info.storeIntro || nominee?.intro;
     if (intro) {
       const description = element('div', 'award-description');
@@ -166,7 +174,7 @@
       attribution.rel = 'noopener noreferrer';
       const byline = element('figcaption', 'award-quote-byline');
       byline.append(element('span', 'award-section-label', '媒体短评'), attribution);
-      media.append(byline, quote);
+      media.append(quote, byline);
       caption.append(media);
     }
     const links = renderAwardLinks(info);
@@ -185,7 +193,8 @@
       breakdown.append(row);
     }
     details.append(summary, breakdown);
-    article.append(masthead, feature, details);
+    caption.append(details);
+    article.append(feature);
     return article;
   }
 
@@ -292,7 +301,19 @@
 
     const publishedLabel = dateTime.format(normalized.publishedAt);
     badgeText.textContent = preview ? '测试预览 · 模拟票数' : '结果已揭晓';
-    status.textContent = preview ? '以下为模拟揭晓结果。' : '溯游工作室年度游戏票选获选名单。';
+    const featured = normalized.categories.find(category => category.id === 'goty');
+    const winner = featured?.winner;
+    if (winner) {
+      document.querySelector('#resultsAwardLabel').hidden = false;
+      document.querySelector('#resultsTitle').textContent = winner.name;
+      const original = document.querySelector('#resultsOriginal');
+      original.textContent = winner.en;
+      original.hidden = !winner.en || winner.en === winner.name;
+      status.replaceChildren('社团得票 ', element('strong', '', fmt.format(winner.votes)), ' 票',
+        element('span', 'results-share', '占本奖项 ' + fmt.format(winner.pct) + '%'));
+    } else {
+      status.textContent = featured?.total ? '年度最佳游戏获选者待确认。' : '各奖项的最终得票见下方名录。';
+    }
 
     document.querySelector('#resultsVotes').textContent = fmt.format(normalized.totalVotes);
     document.querySelector('#resultsVoters').textContent = fmt.format(normalized.voters);
