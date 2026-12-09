@@ -15,6 +15,14 @@ const { deviceFromHeaders, emptyAnalytics, recordVisit, reportAnalytics } = requ
 const { DAY_MS, dayKey, nextDayAt, ballotHistory, ballotForDay } = require('./data/ballots');
 const { recordAwardOpen, reportAwardActivity } = require('./data/award-activity');
 const { createArchive, readArchive, listArchives, archiveCsv, readPublication, publishArchive } = require('./data/archives');
+const {
+  DEFAULT_VOTING_DEADLINE_AT,
+  DEFAULT_CLOUD_ENDPOINT,
+  DEFAULT_CLOUD_PUBLISHABLE_KEY,
+  resolveDeadlineMs,
+  fetchCloudSummary,
+  ensurePublished
+} = require('./data/results');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -28,8 +36,15 @@ const STORAGE_DIR = path.join(__dirname, 'storage');
 const DATA_FILE = process.env.DATA_FILE || path.join(STORAGE_DIR, 'votes.json');
 const ARCHIVE_DIR = DATA_FILE + '.archives';
 const CEREMONY_AT = '2026-12-11T08:30:00+08:00';
-const RESULTS_AVAILABLE_AT = nextDayAt(Date.parse(CEREMONY_AT)) - 2 * DAY_MS;
+const VOTING_DEADLINE_AT = process.env.VOTING_DEADLINE_AT || DEFAULT_VOTING_DEADLINE_AT;
+const RESULTS_AVAILABLE_AT = resolveDeadlineMs(VOTING_DEADLINE_AT);
+const CLOUD_ENDPOINT = process.env.CLOUD_ENDPOINT !== undefined
+  ? process.env.CLOUD_ENDPOINT.trim()
+  : DEFAULT_CLOUD_ENDPOINT;
+const CLOUD_PUBLISHABLE_KEY = process.env.CLOUD_PUBLISHABLE_KEY || DEFAULT_CLOUD_PUBLISHABLE_KEY;
 const SESSION_TTL = 12 * 60 * 60 * 1000; // 12 小时
+const MAX_TIMEOUT = 2147483647;
+const AUTO_PUBLISH_RETRY_MS = 30 * 1000;
 
 const validCategory = new Map(categories.map((c) => [c.id, new Set(c.nominees.map((n) => n.id))]));
 const sessions = new Map(); // token -> expiresAt
@@ -55,6 +70,77 @@ function loadState() {
 
 let state = loadState();
 let publication = readPublication(ARCHIVE_DIR);
+let autoPublishPromise = null;
+let autoPublishTimer = null;
+let lastAutoPublishFailureAt = 0;
+
+function isVotingClosed(now = Date.now()) {
+  return Boolean(publication) || now >= RESULTS_AVAILABLE_AT;
+}
+
+async function ensureAutoPublished(now = Date.now(), { forceRetry = false } = {}) {
+  if (publication || now < RESULTS_AVAILABLE_AT) return publication;
+  if (!forceRetry && lastAutoPublishFailureAt && now - lastAutoPublishFailureAt < AUTO_PUBLISH_RETRY_MS) {
+    return null;
+  }
+  if (!autoPublishPromise) {
+    const fetchSummary = CLOUD_ENDPOINT
+      ? () => fetchCloudSummary(CLOUD_ENDPOINT, CLOUD_PUBLISHABLE_KEY, { timeoutMs: 3500 })
+      : null;
+    autoPublishPromise = ensurePublished({
+      now,
+      availableAt: RESULTS_AVAILABLE_AT,
+      publication,
+      archiveDir: ARCHIVE_DIR,
+      categories,
+      fetchSummary,
+      fallbackResults: () => resultSummary()
+    })
+      .then((outcome) => {
+        if (outcome.publication) {
+          publication = outcome.publication;
+          lastAutoPublishFailureAt = 0;
+          if (outcome.created) {
+            console.log(`[results] 投票已截止，已自动归档并公布结果：${publication.id}`);
+          }
+        } else if (outcome.error) {
+          lastAutoPublishFailureAt = Date.now();
+          console.warn('[results] 自动读取云端票数失败，稍后将重试：', outcome.error.message);
+        }
+        return publication;
+      })
+      .catch((err) => {
+        lastAutoPublishFailureAt = Date.now();
+        console.error('[results] 自动公布异常：', err.message);
+        return publication;
+      })
+      .finally(() => {
+        autoPublishPromise = null;
+      });
+  }
+  return autoPublishPromise;
+}
+
+function scheduleAutoPublish() {
+  if (autoPublishTimer) {
+    clearTimeout(autoPublishTimer);
+    autoPublishTimer = null;
+  }
+  if (publication) return;
+  const remaining = RESULTS_AVAILABLE_AT - Date.now();
+  if (remaining <= 0) {
+    ensureAutoPublished(Date.now(), { forceRetry: true }).then((published) => {
+      if (!published) {
+        autoPublishTimer = setTimeout(scheduleAutoPublish, AUTO_PUBLISH_RETRY_MS);
+        autoPublishTimer.unref?.();
+      }
+    });
+    return;
+  }
+  const wait = Math.min(remaining + 50, MAX_TIMEOUT);
+  autoPublishTimer = setTimeout(scheduleAutoPublish, wait);
+  autoPublishTimer.unref?.();
+}
 
 function saveState() {
   try {
@@ -173,6 +259,10 @@ function publicState(voterId, serverNow) {
   const myVotes = {};
   const catVotes = state.votes;
   const today = dayKey(serverNow);
+  const closed = isVotingClosed(serverNow);
+  const publishedTotals = publication
+    ? new Map((publication.categories || []).map((c) => [c.id, Number(c.total || 0)]))
+    : null;
   categories.forEach((c) => {
     const vote = ballotForDay(catVotes[c.id]?.[voterId], today);
     if (vote) myVotes[c.id] = vote.nomineeId;
@@ -181,10 +271,13 @@ function publicState(voterId, serverNow) {
     event: {
       name: '溯游工作室 · 2026 年度游戏票选',
       ceremonyAt: CEREMONY_AT,
-      resultsOpen: serverNow >= RESULTS_AVAILABLE_AT,
-      votingClosed: Boolean(publication),
-      totalVotes: totalVotes(),
-      voters: uniqueVoters(),
+      votingEndsAt: RESULTS_AVAILABLE_AT,
+      resultsOpen: closed,
+      votingClosed: closed,
+      publishedSnapshot: Boolean(publication),
+      publishedAt: publication?.publishedAt ?? (closed ? RESULTS_AVAILABLE_AT : null),
+      totalVotes: publication ? publication.totalVotes : totalVotes(),
+      voters: publication ? publication.voters : uniqueVoters(),
       categoryCount: categories.length
     },
     myVotes,
@@ -195,7 +288,7 @@ function publicState(voterId, serverNow) {
       en: c.en,
       cn: c.cn,
       tab: c.tab,
-      total: categoryTotal(c.id),
+      total: publishedTotals ? (publishedTotals.get(c.id) ?? 0) : categoryTotal(c.id),
       nominees: c.nominees.map((n) => ({
         ...n,
         cover: hasCoverFile(n.id),
@@ -211,18 +304,22 @@ function resultSummary() {
   const resultCategories = categories.map((c) => {
     const counts = countsForCategory(c);
     const total = counts.reduce((s, n) => s + n.votes, 0);
+    const nominees = c.nominees
+      .map((n) => {
+        const cnt = (counts.find((x) => x.id === n.id) || { votes: 0 }).votes;
+        return { id: n.id, name: n.name, en: n.en, votes: cnt, pct: total ? Math.round((cnt / total) * 1000) / 10 : 0 };
+      })
+      .sort((a, b) => b.votes - a.votes);
+    const best = nominees.length ? nominees[0].votes : 0;
+    const winners = best > 0 ? nominees.filter((n) => n.votes === best).map((n) => n.id) : [];
     return {
       id: c.id,
       en: c.en,
       cn: c.cn,
       tab: c.tab,
       total,
-      nominees: c.nominees
-        .map((n) => {
-          const cnt = (counts.find((x) => x.id === n.id) || { votes: 0 }).votes;
-          return { id: n.id, name: n.name, en: n.en, votes: cnt, pct: total ? Math.round((cnt / total) * 1000) / 10 : 0 };
-        })
-        .sort((a, b) => b.votes - a.votes)
+      winners,
+      nominees
     };
   });
   return { totalVotes: totalVotes(), voters: uniqueVoters(), categories: resultCategories };
@@ -274,10 +371,6 @@ function serveStatic(res, urlPath) {
     res.writeHead(403);
     return res.end('Forbidden');
   }
-  if (filePath.toLowerCase() === path.join(PUBLIC_DIR, 'results.html').toLowerCase() && Date.now() < RESULTS_AVAILABLE_AT) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end('票选结果入口尚未开放。');
-  }
   fs.readFile(filePath, (err, data) => {
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -307,6 +400,9 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && pathname === '/api/state') {
     const voterId = ensureVoter(req, res);
     const serverNow = Date.now();
+    if (serverNow >= RESULTS_AVAILABLE_AT && !publication) {
+      await ensureAutoPublished(serverNow);
+    }
     if (req.headers['x-suyou-view'] === '1') {
       recordVisit(state.analytics, voterId, deviceFromHeaders(req.headers), serverNow, searchParams.get('utm_source'));
       saveState();
@@ -332,8 +428,17 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && pathname === '/api/results') {
-    const open = Date.now() >= RESULTS_AVAILABLE_AT;
-    return sendJson(res, open ? 200 : 403, { availableAt: RESULTS_AVAILABLE_AT, results: open ? publication : null });
+    const now = Date.now();
+    const open = isVotingClosed(now);
+    if (open && !publication) {
+      await ensureAutoPublished(now);
+    }
+    return sendJson(res, open ? 200 : 403, {
+      availableAt: RESULTS_AVAILABLE_AT,
+      serverNow: now,
+      publishedAt: publication?.publishedAt ?? (open ? RESULTS_AVAILABLE_AT : null),
+      results: open ? publication : null
+    });
   }
 
   // 公共：投票（已迁移至云数据库，旧接口停用）
@@ -389,12 +494,20 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/admin/archives') {
     if (!isAdmin(req)) return sendJson(res, 401, { error: '未登录' });
-    if (req.method === 'GET') return sendJson(res, 200, {
-      archives: listArchives(ARCHIVE_DIR),
-      publishedId: publication?.id ?? null,
-      availableAt: RESULTS_AVAILABLE_AT,
-      canPublish: Date.now() >= RESULTS_AVAILABLE_AT && !publication
-    });
+    if (req.method === 'GET') {
+      const now = Date.now();
+      if (now >= RESULTS_AVAILABLE_AT && !publication) {
+        await ensureAutoPublished(now);
+      }
+      return sendJson(res, 200, {
+        archives: listArchives(ARCHIVE_DIR),
+        publishedId: publication?.id ?? null,
+        publishedAt: publication?.publishedAt ?? null,
+        availableAt: RESULTS_AVAILABLE_AT,
+        votingClosed: isVotingClosed(now),
+        canPublish: now >= RESULTS_AVAILABLE_AT && !publication
+      });
+    }
     if (req.method === 'POST') {
       // 票数已迁至云端数据库，归档快照由后台页从云端汇总后提交
       let body;
@@ -418,7 +531,7 @@ async function handleApi(req, res, url) {
   if (req.method === 'POST' && pathname === '/api/admin/publish-results') {
     if (!isAdmin(req)) return sendJson(res, 401, { error: '未登录' });
     if (publication) return sendJson(res, 409, { error: '结果已经公布。' });
-    if (Date.now() < RESULTS_AVAILABLE_AT) return sendJson(res, 409, { error: '颁奖典礼前一天起可公布结果。' });
+    if (Date.now() < RESULTS_AVAILABLE_AT) return sendJson(res, 409, { error: '投票将于 2026 年 12 月 10 日 21:00（北京时间）截止后公布结果。' });
     let body;
     try {
       body = await readBody(req);
@@ -461,7 +574,7 @@ async function handleApi(req, res, url) {
     } catch (err) {
       body = {};
     }
-    if (publication) return sendJson(res, 409, { error: '结果已经公布，投票数据已锁定。' });
+    if (isVotingClosed()) return sendJson(res, 409, { error: '投票已截止并公布结果，投票数据已锁定。' });
     if (body.categoryId) {
       delete state.votes[body.categoryId];
       state.log = state.log.filter((x) => x.categoryId !== body.categoryId);
@@ -497,7 +610,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`溯游工作室票选已启动：http://localhost:${PORT}`);
   console.log(`后台地址：http://localhost:${PORT}/admin`);
+  console.log(`投票截止与自动公布：${new Date(RESULTS_AVAILABLE_AT).toISOString()}`);
   console.log(`数据文件：${DATA_FILE}`);
+  scheduleAutoPublish();
 });
 
 process.on('SIGINT', () => {

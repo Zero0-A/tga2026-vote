@@ -9,6 +9,7 @@ import { renderShareCard } from './share-card.js';
   const heroAward = $('#hero-award');
   const heroVote = $('#hero-vote');
   const heroList = $('#hero-nominee-list');
+  const countdownLabel = $('#countdownLabel');
   const tabsEl = $('#tabs');
   const unvotedOnly = $('#unvotedOnly');
   const modal = $('#modal');
@@ -44,6 +45,21 @@ import { renderShareCard } from './share-card.js';
 
   const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
   const dailyVoteRule = '每个奖项每日仅限一票';
+  const DEFAULT_VOTING_ENDS_AT = Date.parse('2026-12-10T21:00:00+08:00');
+  let serverClockOffset = 0;
+
+  function syncedNow() {
+    return Date.now() + serverClockOffset;
+  }
+
+  function votingEndsAtMs(data = ui.data) {
+    const ends = Number(data?.event?.votingEndsAt);
+    return Number.isFinite(ends) ? ends : DEFAULT_VOTING_ENDS_AT;
+  }
+
+  function isVotingClosed(data = ui.data) {
+    return Boolean(data?.event?.votingClosed) || syncedNow() >= votingEndsAtMs(data);
+  }
 
   /* ---------------- 云服务（WorkBuddy Cloud Service） ---------------- */
   const CLOUD_CONFIG = {
@@ -92,7 +108,7 @@ import { renderShareCard } from './share-card.js';
 
   /* 投票日按北京时间零点切分 */
   function voteClockNow() {
-    const now = Date.now();
+    const now = syncedNow();
     const beijing = new Date(now + 8 * 3600e3);
     const dayEnd = Date.UTC(
       beijing.getUTCFullYear(), beijing.getUTCMonth(), beijing.getUTCDate() + 1
@@ -108,6 +124,7 @@ import { renderShareCard } from './share-card.js';
   function applySummaryTo(data, payload) {
     const summary = summaryOf(payload);
     if (!data) return summary;
+    if (data.event.publishedSnapshot) return summary;
     data.event.totalVotes = Number(summary.totalVotes || 0);
     data.event.voters = Number(summary.voters || 0);
     const categories = summary.categories || {};
@@ -160,14 +177,15 @@ import { renderShareCard } from './share-card.js';
 
   /* ---------------- 顶部数据 ---------------- */
   function renderStats() {
+    const closed = isVotingClosed();
     $('#statVotes').textContent = fmt(ui.data.event.totalVotes);
     $('#statVoters').textContent = fmt(ui.data.event.voters);
     $('#statCats').textContent = fmt(ui.data.event.categoryCount);
     $('#tabAllCount').textContent = ui.data.categories.length;
-    const resultsOpen = ui.data.event.resultsOpen || ui.data.event.votingClosed;
+    const resultsOpen = ui.data.event.resultsOpen || closed;
     $('#resultsLink').hidden = !resultsOpen;
     $('#resultsLocked').hidden = Boolean(resultsOpen);
-    if (ui.data.event.votingClosed) {
+    if (closed) {
       $('#resultsAnnouncement').textContent = '溯游票选结果已公布';
       $('#awardProgress').hidden = true;
       $('#categoriesTitle + p').textContent = '本次投票已结束，仍可浏览所有提名。';
@@ -204,16 +222,17 @@ import { renderShareCard } from './share-card.js';
     }
     ui.pendingCardRefresh = false;
     stopCoverRotation();
-    const { categories, myVotes, event } = ui.data;
+    const { categories, myVotes } = ui.data;
+    const closed = isVotingClosed();
     $('#todayVoteCount').textContent = categories.filter(c => myVotes[c.id]).length + ' / ' + categories.length;
     unvotedOnly.disabled = false;
     const list = categories.filter(c => (ui.activeTab === 'all' || c.tab === ui.activeTab) &&
-      (event.votingClosed || !unvotedOnly.checked || !myVotes[c.id]));
+      (closed || !unvotedOnly.checked || !myVotes[c.id]));
     gridEl.innerHTML = list.map((c) => {
       const myVote = ui.data.myVotes[c.id];
       const covers = c.nominees.filter((nominee) => nominee.cover);
-      const label = event.votingClosed ? '查看提名' : myVote ? '查看今日投票' : '去投票';
-      const shortLabel = event.votingClosed ? '提名' : myVote ? '已投' : '投票';
+      const label = closed ? '查看提名' : myVote ? '查看今日投票' : '去投票';
+      const shortLabel = closed ? '提名' : myVote ? '已投' : '投票';
       return `
         <article class="cat-card" data-id="${c.id}">
           <div class="cat-cover-slider" role="group" aria-label="${c.cn}候选封面">
@@ -417,6 +436,7 @@ import { renderShareCard } from './share-card.js';
   function renderModal(categoryId, animate = false) {
     if (ui.openCategory !== categoryId) return;
     const category = findCategory(categoryId);
+    const closed = isVotingClosed();
     const index = category.nominees.findIndex((item) => item.id === ui.selectedNominee);
     const nominee = category.nominees[index];
     if (!nominee) return;
@@ -534,7 +554,7 @@ import { renderShareCard } from './share-card.js';
     if (isGame && info.criticQuote) content.append(renderCriticQuote(info.criticQuote));
 
     ballotActions.replaceChildren();
-    if (ui.data.event.votingClosed) {
+    if (closed) {
       modalHint.textContent = '本次投票已结束';
       const link = element('a', 'vote-btn', '查看最终结果');
       link.href = '/results';
@@ -651,9 +671,9 @@ import { renderShareCard } from './share-card.js';
       });
     } else if (modal.returnValue === 'awards') {
       $('#categories').scrollIntoView({ behavior: 'instant' });
-      trigger = ui.data.event.votingClosed ? $('#categoriesTitle') : unvotedOnly;
+      trigger = isVotingClosed() ? $('#categoriesTitle') : unvotedOnly;
     }
-    (trigger || (ui.data.event.votingClosed ? $('#categoriesTitle') : unvotedOnly)).focus({ preventScroll: true });
+    (trigger || (isVotingClosed() ? $('#categoriesTitle') : unvotedOnly)).focus({ preventScroll: true });
     ui.modalTrigger = null;
     ui.awardListScroll = null;
   });
@@ -668,7 +688,7 @@ import { renderShareCard } from './share-card.js';
   async function submitVote(categoryId, nomineeId) {
     const clock = voteClockNow();
     if (!cloud) return { ok: false, error: '云端服务暂不可用，请刷新页面后重试。' };
-    if (ui.data.event.votingClosed) return { closed: true, ...clock };
+    if (isVotingClosed()) return { closed: true, ...clock };
 
     const { error } = await cloud.database
       .from('votes')
@@ -727,8 +747,8 @@ import { renderShareCard } from './share-card.js';
         if (!modal.open) showToast('投票成功，感谢参与！');
       } else if (result.closed) {
         ui.data.event.votingClosed = true;
-        renderStats();
-        renderCards();
+        ui.data.event.resultsOpen = true;
+        handleDeadlineReached();
       } else if (result.conflict) {
         updateVoteClock(result);
         if (result.votedFor) ui.data.myVotes[categoryId] = result.votedFor;
@@ -769,14 +789,29 @@ import { renderShareCard } from './share-card.js';
   }
 
   /* ---------------- 倒计时 ---------------- */
-  function startCountdown(target) {
+  let countdownTimer = null;
+  function startCountdown() {
     const elD = $('#cdD');
     const elH = $('#cdH');
     const elM = $('#cdM');
     const elS = $('#cdS');
-    const end = new Date(target).getTime();
     const tick = () => {
-      const diff = Math.max(0, end - Date.now());
+      if (!ui.data) return;
+      const now = syncedNow();
+      const closed = isVotingClosed();
+      if (closed && !ui.data.event.votingClosed) {
+        handleDeadlineReached();
+      }
+      const ceremonyEnd = Date.parse(ui.data.event.ceremonyAt);
+      const target = closed ? ceremonyEnd : votingEndsAtMs();
+      if (countdownLabel) {
+        countdownLabel.textContent = !closed
+          ? '距离投票截止与结果公布'
+          : now >= ceremonyEnd
+            ? 'TGA 官方颁奖典礼已开场'
+            : '距离 TGA 官方直播开场';
+      }
+      const diff = Math.max(0, target - now);
       const d = Math.floor(diff / 86400000);
       const h = Math.floor((diff % 86400000) / 3600000);
       const m = Math.floor((diff % 3600000) / 60000);
@@ -786,8 +821,9 @@ import { renderShareCard } from './share-card.js';
       elM.textContent = String(m).padStart(2, '0');
       elS.textContent = String(s).padStart(2, '0');
     };
+    clearInterval(countdownTimer);
     tick();
-    setInterval(tick, 1000);
+    countdownTimer = setInterval(tick, 1000);
   }
 
   /* ---------------- 事件 ---------------- */
@@ -833,7 +869,7 @@ import { renderShareCard } from './share-card.js';
       name: nominee ? distinctName(category, nominee) : '',
       cover: nominee?.cover ? '/covers/previews/' + nominee.id + '.jpg' : '',
       synced: Boolean(data?.cloudReady),
-      closed: Boolean(data?.event.votingClosed),
+      closed: isVotingClosed(data),
       dayEnd: data?.voteDayEndsAt || voteClockNow().voteDayEndsAt
     };
   }
@@ -1032,10 +1068,12 @@ import { renderShareCard } from './share-card.js';
     cancelConfirmation();
   });
 
-  /* ---------------- 每日投票状态与初始化 ---------------- */
+  /* ---------------- 每日投票状态与截止自动公布 ---------------- */
   let voteDayTimer;
   let voteDayDeadline = Infinity;
   let checkingVoteDay = false;
+  let deadlineTimer;
+  let handlingDeadline = false;
 
   async function fetchVoteState(recordVisit = false) {
     const source = recordVisit && new URLSearchParams(location.search).get('utm_source');
@@ -1043,20 +1081,70 @@ import { renderShareCard } from './share-card.js';
     const res = await fetch(url, recordVisit ? { headers: { 'X-Suyou-View': '1' } } : {});
     if (!res.ok) throw new Error('bad status');
     const data = await res.json();
+    if (Number.isFinite(data.serverNow)) {
+      serverClockOffset = data.serverNow - Date.now();
+    }
     try {
       const [summary, mine] = await Promise.all([fetchCloudSummary(), fetchMyVotes()]);
       applySummaryTo(data, summary);
       data.myVotes = mine;
-      Object.assign(data, voteClockNow());
       data.cloudReady = true;
     } catch {
-      data.cloudReady = false;
-      if (!cloudWarned) {
+      data.cloudReady = Boolean(data.event.publishedSnapshot);
+      if (!cloudWarned && !data.event.publishedSnapshot) {
         cloudWarned = true;
         showToast('实时票数暂时不可用，请稍后刷新');
       }
     }
     return data;
+  }
+
+  function scheduleDeadline(data = ui.data) {
+    clearTimeout(deadlineTimer);
+    if (!data || data.event.votingClosed) return;
+    const remaining = votingEndsAtMs(data) - syncedNow();
+    if (remaining <= 0) {
+      handleDeadlineReached();
+      return;
+    }
+    const wait = Math.min(remaining + 250, 2147483647);
+    deadlineTimer = setTimeout(() => {
+      if (syncedNow() >= votingEndsAtMs()) handleDeadlineReached();
+      else scheduleDeadline();
+    }, wait);
+  }
+
+  async function handleDeadlineReached() {
+    if (handlingDeadline || !ui.data) return;
+    handlingDeadline = true;
+    clearTimeout(deadlineTimer);
+    try {
+      const data = await fetchVoteState(false);
+      data.event.votingClosed = true;
+      data.event.resultsOpen = true;
+      ui.data = data;
+      ui.confirmingVote = false;
+      ui.voteError = '';
+      renderStats();
+      renderCards();
+      refreshSharePreview();
+      if (ui.openCategory) {
+        renderModal(ui.openCategory);
+      }
+      showToast('投票已截止，票选结果已公布，可前往结果页查看！');
+    } catch {
+      ui.data.event.votingClosed = true;
+      ui.data.event.resultsOpen = true;
+      renderStats();
+      renderCards();
+      deadlineTimer = setTimeout(() => {
+        handlingDeadline = false;
+        handleDeadlineReached();
+      }, 15000);
+      return;
+    } finally {
+      handlingDeadline = false;
+    }
   }
 
   function scheduleVoteDay(clock) {
@@ -1077,6 +1165,10 @@ import { renderShareCard } from './share-card.js';
   }
 
   async function refreshVoteDay() {
+    if (ui.data && !ui.data.event.votingClosed && syncedNow() >= votingEndsAtMs()) {
+      handleDeadlineReached();
+      return;
+    }
     if (checkingVoteDay || document.hidden || performance.now() < voteDayDeadline) return;
     clearTimeout(voteDayTimer);
     if (ui.busy) {
@@ -1102,10 +1194,11 @@ import { renderShareCard } from './share-card.js';
         refreshSharePreview();
         if (ui.openCategory) {
           renderModal(ui.openCategory);
-          if (focusAction) ballotActions.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+          if (focusAction) ballotActions.querySelector('button:not(:disabled), a')?.focus({ preventScroll: true });
         }
       }
       scheduleVoteDay(data);
+      scheduleDeadline(data);
     } catch {
       voteDayTimer = setTimeout(refreshVoteDay, 30000);
     } finally {
@@ -1122,8 +1215,9 @@ import { renderShareCard } from './share-card.js';
       renderFeaturedNominees();
       renderStats();
       renderCards();
-      startCountdown(ui.data.event.ceremonyAt);
+      startCountdown();
       scheduleVoteDay(ui.data);
+      scheduleDeadline(ui.data);
     } catch (err) {
       gridEl.innerHTML = '<div class="loading">加载失败，请确认服务已启动后刷新页面。</div>';
     }

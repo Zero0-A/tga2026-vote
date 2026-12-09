@@ -405,12 +405,15 @@
     const list = $('#archiveList');
     $('#archiveBtn').disabled = archiveBusy || !statsData.cloudBacked;
     $('#archiveSource').textContent = statsData.cloudBacked ? '' : '请先刷新并连接云端，以获取可归档的票数。';
-    $('#resetBtn').disabled = Boolean(data.publishedId) || !cloud;
-    $('#resetStatus').textContent = data.publishedId ? '结果已公布，投票数据已锁定。' :
+    const locked = Boolean(data.publishedId) || Boolean(data.votingClosed);
+    $('#resetBtn').disabled = locked || !cloud;
+    $('#resetStatus').textContent = locked ? '投票已截止并公布结果，投票数据已锁定。' :
       !cloud ? '连接云端后可清空投票。' : '';
-    $('#archiveStatus').textContent = data.publishedId ? '结果已公布，投票已结束。' :
-      data.canPublish ? '现在可以公布结果。' :
-        '最早可于 ' + formatVoteTime.format(data.availableAt) + '（北京时间）公布。';
+    $('#archiveStatus').textContent = data.publishedId
+      ? '结果已于 ' + formatVoteTime.format(data.publishedAt || data.availableAt) + '（北京时间）公布，投票已结束。'
+      : data.canPublish
+        ? '已到投票截止时间，可立即归档并正式公布结果。'
+        : '投票将于 ' + formatVoteTime.format(data.availableAt) + '（北京时间）截止并按票数自动公布结果。';
     const listKey = JSON.stringify([data.archives, data.publishedId, data.canPublish]);
     if (archiveListKey === listKey) return;
     archiveListKey = listKey;
