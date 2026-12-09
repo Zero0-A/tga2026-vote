@@ -55,6 +55,32 @@
     return img;
   }
 
+  function renderAwardLinks(info) {
+    const links = element('div', 'award-links');
+    const sources = [...(info.links || [])];
+    if (info.metacritic && !info.score?.source) sources.push({ label: 'Metacritic', url: info.metacritic });
+    if (/^BV[a-z0-9]+$/i.test(info.video?.bvid || '')) {
+      sources.push({ label: 'B 站介绍视频', url: 'https://www.bilibili.com/video/' + info.video.bvid + '/' });
+    }
+    const seen = new Set();
+    for (const { label, url } of sources) {
+      if (!label || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      const link = element('a', '', label);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const icon = element('img', 'ui-icon');
+      icon.src = '/icons/external-link.svg';
+      icon.alt = '';
+      icon.width = 13;
+      icon.height = 13;
+      link.append(icon);
+      links.append(link);
+    }
+    return links;
+  }
+
   function renderAwardCard(category) {
     const article = element('article', 'award-entry');
     article.dataset.award = category.id;
@@ -143,6 +169,8 @@
       media.append(byline, quote);
       caption.append(media);
     }
+    const links = renderAwardLinks(info);
+    if (links.childElementCount) caption.append(links);
     feature.append(caption);
     const summary = element('summary', 'award-line', '查看各候选得票');
     const caret = element('img', 'award-caret');

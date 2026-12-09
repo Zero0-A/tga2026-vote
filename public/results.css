@@ -1,21 +1,24 @@
 .results-page { max-width: 1320px; margin: auto; padding: clamp(18px,3vw,42px) var(--gutter) 60px; }
 .results-body [hidden] { display: none !important; }
-.results-hero-stage { padding-bottom: 15px; }
-.results-eyebrow { color: var(--mint); font-size: 12px; font-weight: 700; }
+.results-hero-stage { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); background: #e8dcf6; color: #21152f; }
+.results-hero-copy { padding: clamp(20px, 4vw, 58px); align-self: center; }
+.results-hero-art { min-height: 235px; background: #1b112c url('/brand/suyou-awards-stage.jpg') 75% center / cover no-repeat; }
+.results-eyebrow { color: #4e346d; font-size: 12px; font-weight: 750; }
 .results-pill-dot { display: inline-block; width: 6px; height: 6px; margin-inline-end: 7px; border-radius: 50%; background: currentColor; }
-.results-hero h1 { margin-top: 5px; font-size: clamp(19px,3vw,42px); line-height: 1.18; letter-spacing: -.035em; }
-.results-year { font-family: var(--display); color: var(--highlight); margin-inline-end: .3em; }
-.results-status { margin-top: 5px; color: var(--muted); font-size: 13px; }
+.results-hero h1 { margin-top: 9px; font-size: clamp(27px, 4.15vw, 62px); line-height: 1.08; letter-spacing: -.04em; }
+.results-heading-main { display: block; }
+.results-year { display: block; margin-bottom: 5px; color: #674782; font: 800 .76em/.9 var(--display); letter-spacing: .02em; }
+.results-status { margin-top: 10px; color: #48375b; font-size: 13px; }
 .results-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 22px; }
 .results-countdown-grid { display: flex; gap: 7px; }
 .rcd-box { min-width: 45px; padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: center; }
-.rcd-box span { display: block; color: var(--mint); font: 800 30px/1 var(--display); }
+.rcd-box span { display: block; color: #095341; font: 800 30px/1 var(--display); }
 .rcd-box em { font-size: 12px; font-style: normal; }
 .results-retry { margin-top: 12px; }
-.results-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin: 0; padding: 12px 18px; background: #271a39; border-bottom: 1px solid var(--line); }
+.results-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 0; padding: 15px clamp(14px, 3vw, 36px); background: #171520; border-bottom: 1px solid #31f0a668; }
 .metric-cell { min-width: 0; }
 .metric-cell dt { color: var(--muted); font-size: 11px; }
-.metric-cell dd { margin: 2px 0 0; color: var(--text); font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.metric-cell dd { margin: 2px 0 0; color: var(--text); font-size: clamp(15px, 2vw, 21px); font-weight: 750; font-variant-numeric: tabular-nums; }
 .metric-cell dd.metric-accent { color: var(--mint); }
 .results-board { margin-top: clamp(23px,4vw,55px); }
 .results-board-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
@@ -80,6 +83,9 @@
 .award-quote { margin: 0; color: var(--text); font-size: 14px; line-height: 1.55; }
 .award-quote-original { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .award-quote-source { color: var(--highlight); text-decoration: underline; text-underline-offset: 3px; font-size: 12px; }
+.award-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
+.award-links a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--highlight); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.award-links a:hover { color: var(--mint); }
 .winner-details { margin-top: 12px; }
 .award-line { display: flex; justify-content: space-between; align-items: center; min-height: 44px; gap: 10px; width: fit-content; padding: 8px 0; cursor: pointer; list-style: none; color: var(--muted); font-size: 13px; }
 .award-line::-webkit-details-marker { display: none; }
@@ -93,6 +99,8 @@
 .award-breakdown .is-winner { color: var(--mint); }
 
 @media (max-width: 720px) {
+  .results-hero-stage { grid-template-columns: minmax(0, 1fr); }
+  .results-hero-art { min-height: 0; aspect-ratio: 2.6; }
   .award-masthead { display: grid; }
   .results-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 10px 14px; }
   .results-body .site-nav-sections a:first-child { display: none; }
