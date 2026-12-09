@@ -37,9 +37,7 @@
             <span>溯游年度票选</span>
             <span id="resultsBadgeText">正在读取票选结果</span>
           </p>
-          <p id="resultsAwardLabel" class="results-award-label" hidden>年度最佳游戏 <span lang="en">Game of the Year</span></p>
           <h1 id="resultsTitle">票选结果揭晓</h1>
-          <p class="results-original" id="resultsOriginal" hidden></p>
           <p class="results-status" id="resultsStatus" role="status">正在加载最终票数与获选结果…</p>
 
           <div class="results-wait" id="resultsWait" hidden>
@@ -81,13 +79,13 @@
     <section class="results-board" id="resultsBoard" aria-labelledby="allAwardsHeading" hidden>
       <div class="results-board-head">
         <div>
-          <h2 id="allAwardsHeading">获选名录</h2>
+          <h2 id="allAwardsHeading">其他奖项</h2>
         </div>
         <button class="results-expand-btn" type="button" id="toggleAllDetails" aria-pressed="false">展开全部得票明细</button>
       </div>
 
       <div class="tabs results-tabs" id="resultsTabs" role="tablist" aria-label="按奖项分类筛选">
-        <button class="tab" data-tab="all" type="button" role="tab" aria-selected="true">全部 <span id="tabCountAll">30</span></button>
+        <button class="tab" data-tab="all" type="button" role="tab" aria-selected="true">全部 <span id="tabCountAll"></span></button>
         <button class="tab" data-tab="game" type="button" role="tab" aria-selected="false" tabindex="-1">游戏类 <span id="tabCountGame">0</span></button>
         <button class="tab" data-tab="production" type="button" role="tab" aria-selected="false" tabindex="-1">制作类 <span id="tabCountProduction">0</span></button>
         <button class="tab" data-tab="esports" type="button" role="tab" aria-selected="false" tabindex="-1">电竞类 <span id="tabCountEsports">0</span></button>

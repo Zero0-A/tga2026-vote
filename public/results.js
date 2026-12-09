@@ -22,7 +22,7 @@
 
   let waitTimer = null;
   let countdownTimer = null;
-  let currentResults = null;
+  let directoryCategories = [];
   let activeTab = 'all';
   let allExpanded = false;
   let catalog = new Map();
@@ -82,13 +82,16 @@
   }
 
   function renderAwardCard(category) {
+    const featured = category.id === 'goty';
     const article = element('article', 'award-entry');
     article.dataset.award = category.id;
     article.dataset.group = category.tab;
     const masthead = element('header', 'award-masthead');
     const englishCategory = element('p', 'award-category-en', category.en);
     englishCategory.lang = 'en';
-    masthead.append(element('h3', 'award-category', category.cn), englishCategory);
+    const categoryLabel = element(featured ? 'p' : 'h3', 'award-category', category.cn);
+    if (featured) categoryLabel.id = 'resultsAwardLabel';
+    masthead.append(categoryLabel, englishCategory);
     const details = element('details', 'winner-details');
     details.open = allExpanded;
     const winner = category.winner;
@@ -96,7 +99,9 @@
     const info = nominee?.details || {};
     const feature = element('div', 'award-feature');
     const heading = element('header', 'award-heading');
-    heading.append(element('p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票')));
+    const name = element(featured ? 'h1' : 'p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票'));
+    if (featured) name.id = 'resultsTitle';
+    heading.append(name);
     if (winner?.en && winner.en !== winner.name) heading.append(element('p', 'award-original', winner.en));
     feature.append(masthead, heading);
     if (winner) {
@@ -107,7 +112,12 @@
       poster.width = wideCover ? 1440 : 1080;
       poster.height = wideCover ? 810 : 1080;
       if (wideCover) feature.classList.add('has-wide-cover');
-      if (category.id !== 'goty') poster.loading = 'lazy';
+      if (category.id !== 'goty') {
+        poster.loading = 'lazy';
+        poster.addEventListener('load', () => {
+          art.style.setProperty('--cover-image', 'url("' + poster.currentSrc + '")');
+        }, { once: true });
+      }
       art.append(poster);
       feature.append(art);
     }
@@ -123,6 +133,7 @@
     }
     if (winner) {
       const tally = element('div', 'award-tally');
+      if (featured) tally.id = 'resultsStatus';
       tally.append(
         element('span', 'award-section-label', '社团得票'),
         element('strong', 'award-tally-value', fmt.format(winner.votes)),
@@ -200,8 +211,7 @@
 
 
   function renderGrid() {
-    if (!currentResults) return;
-    const filtered = currentResults.categories.filter(
+    const filtered = directoryCategories.filter(
       (category) => activeTab === 'all' || category.tab === activeTab
     );
     awards.replaceChildren(...filtered.map(renderAwardCard));
@@ -297,22 +307,15 @@
       ...results,
       categories: (results.categories || []).map(category => normalizeCategory(category, preview))
     };
-    currentResults = normalized;
-
     const publishedLabel = dateTime.format(normalized.publishedAt);
     badgeText.textContent = preview ? '测试预览 · 模拟票数' : '结果已揭晓';
     const featured = normalized.categories.find(category => category.id === 'goty');
-    const winner = featured?.winner;
-    if (winner) {
-      document.querySelector('#resultsAwardLabel').hidden = false;
-      document.querySelector('#resultsTitle').textContent = winner.name;
-      const original = document.querySelector('#resultsOriginal');
-      original.textContent = winner.en;
-      original.hidden = !winner.en || winner.en === winner.name;
-      status.replaceChildren('社团得票 ', element('strong', '', fmt.format(winner.votes)), ' 票',
-        element('span', 'results-share', '占本奖项 ' + fmt.format(winner.pct) + '%'));
+    if (featured) {
+      const stage = hero.querySelector('.results-hero-stage');
+      stage.classList.add('is-revealed');
+      stage.replaceChildren(stage.querySelector('.results-eyebrow'), renderAwardCard(featured));
     } else {
-      status.textContent = featured?.total ? '年度最佳游戏获选者待确认。' : '各奖项的最终得票见下方名录。';
+      status.textContent = '各奖项的最终得票见下方名录。';
     }
 
     document.querySelector('#resultsVotes').textContent = fmt.format(normalized.totalVotes);
@@ -321,7 +324,8 @@
     document.querySelector('#resultsPublishedAt').textContent = publishedLabel;
     summaryEl.hidden = false;
 
-    updateTabCounts(normalized.categories);
+    directoryCategories = normalized.categories.filter(category => category !== featured);
+    updateTabCounts(directoryCategories);
     boardEl.hidden = false;
     renderGrid();
   }
