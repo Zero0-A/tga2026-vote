@@ -434,6 +434,7 @@ async function handleApi(req, res, url) {
       await ensureAutoPublished(now);
     }
     return sendJson(res, open ? 200 : 403, {
+      preview: !CLOUD_ENDPOINT && HOST === '127.0.0.1' && process.env.RESULTS_DEMO === '1',
       availableAt: RESULTS_AVAILABLE_AT,
       serverNow: now,
       publishedAt: publication?.publishedAt ?? (open ? RESULTS_AVAILABLE_AT : null),

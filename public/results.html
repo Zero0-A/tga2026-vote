@@ -8,7 +8,6 @@
   <link rel="icon" type="image/webp" href="/brand/suyou-editorial.webp" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/results.css" />
-  <script src="/vendor/workbuddy-cloud-sdk.js" defer></script>
   <script src="/results.js" defer></script>
 </head>
 <body class="results-body">
@@ -38,7 +37,7 @@
           </p>
           <h1 id="resultsTitle">
             <span class="results-year" lang="en">2026</span>
-            <span class="results-heading-main">年度游戏票选<wbr />获奖名单</span>
+            <span class="results-heading-main">年度游戏票选 · 结果揭晓</span>
           </h1>
           <p class="results-status" id="resultsStatus" role="status">正在加载最终票数与获选结果…</p>
 
@@ -57,10 +56,10 @@
 
           <button class="button-primary results-retry" type="button" id="resultsRetry" hidden>重新加载</button>
         </div>
-        <img class="results-hero-art" src="/brand/suyou-awards-stage.jpg" alt="" fetchpriority="high" width="1672" height="941" />
       </div>
+    </section>
 
-      <dl class="results-metrics" id="resultsSummary" hidden>
+    <dl class="results-metrics" id="resultsSummary" hidden>
         <div class="metric-cell">
           <dt>最终总票数</dt>
           <dd class="metric-accent" id="resultsVotes">--</dd>
@@ -77,16 +76,12 @@
           <dt>公布时间（北京时间）</dt>
           <dd class="metric-time" id="resultsPublishedAt">--</dd>
         </div>
-      </dl>
-    </section>
-
-    <section class="goty-spotlight" id="gotySpotlight" aria-labelledby="gotySpotlightHeading" hidden></section>
+    </dl>
 
     <section class="results-board" id="resultsBoard" aria-labelledby="allAwardsHeading" hidden>
       <div class="results-board-head">
         <div>
-          <p class="results-board-kicker" lang="en">ALL CATEGORIES · WINNERS</p>
-          <h2 id="allAwardsHeading">全部奖项获选结果</h2>
+          <h2 id="allAwardsHeading">获选名录</h2>
         </div>
         <button class="results-expand-btn" type="button" id="toggleAllDetails" aria-pressed="false">展开全部得票明细</button>
       </div>

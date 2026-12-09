@@ -5,7 +5,6 @@
   const waitBox = document.querySelector('#resultsWait');
   const retry = document.querySelector('#resultsRetry');
   const summaryEl = document.querySelector('#resultsSummary');
-  const gotySpotlight = document.querySelector('#gotySpotlight');
   const boardEl = document.querySelector('#resultsBoard');
   const tabsEl = document.querySelector('#resultsTabs');
   const toggleAllBtn = document.querySelector('#toggleAllDetails');
@@ -21,23 +20,12 @@
     hourCycle: 'h23'
   });
 
-  const TAB_LABELS = {
-    game: '游戏类',
-    production: '制作类',
-    esports: '电竞类'
-  };
-
-  const CLOUD_CONFIG = {
-    endpoint: 'https://tga2026-vote.app.workbuddy.host',
-    oauthRelayBaseUrl: 'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
-    publishableKey: 'wbpk_RAfiDZV87lfCVLYCIsVx2i_koKqsmoDnjqi8P9mcDNluoNgES5IO3Yc'
-  };
-
   let waitTimer = null;
   let countdownTimer = null;
   let currentResults = null;
   let activeTab = 'all';
   let allExpanded = false;
+  let catalog = new Map();
 
   function clearTimers() {
     clearTimeout(waitTimer);
@@ -53,272 +41,124 @@
     return node;
   }
 
-  function createCloudClient() {
-    try {
-      return window.WorkBuddyCloud?.createWorkBuddyCloud
-        ? window.WorkBuddyCloud.createWorkBuddyCloud(CLOUD_CONFIG)
-        : null;
-    } catch {
-      return null;
-    }
+  function normalizeCategory(category, preview) {
+    const nominees = [...(category.nominees || [])].sort((a, b) => b.votes - a.votes);
+    const finalists = nominees.filter(nominee => nominee.votes === nominees[0]?.votes && nominee.votes > 0);
+    return { ...category, nominees, winner: finalists.length === 1 || preview ? finalists[0] : null };
   }
 
-  async function loadCloudFallback(publishedAt) {
-    const cloud = createCloudClient();
-    if (!cloud) return null;
-    const [stateRes, cloudRes] = await Promise.all([
-      fetch('/api/state'),
-      cloud.database.rpc('vote_summary')
-    ]);
-    if (!stateRes.ok || cloudRes.error) return null;
-    const state = await stateRes.json();
-    const summary = Array.isArray(cloudRes.data) ? cloudRes.data[0] : cloudRes.data;
-    if (!summary || !summary.tallies) return null;
-
-    const categories = state.categories.map((category) => {
-      const tally = summary.tallies[category.id] || {};
-      const counts = category.nominees.map((nominee) => ({
-        id: nominee.id,
-        name: nominee.name,
-        en: nominee.en,
-        votes: Math.max(0, Number(tally[nominee.id] || 0))
-      }));
-      const total = counts.reduce((sum, item) => sum + item.votes, 0);
-      const nominees = counts
-        .map((item) => ({
-          ...item,
-          pct: total ? Math.round((item.votes / total) * 1000) / 10 : 0
-        }))
-        .sort((a, b) => b.votes - a.votes);
-      return {
-        id: category.id,
-        en: category.en,
-        cn: category.cn,
-        tab: category.tab,
-        total,
-        nominees
-      };
-    });
-
-    return {
-      publishedAt: publishedAt || Date.now(),
-      totalVotes: Number(summary.totalVotes || 0),
-      voters: Number(summary.voters || 0),
-      categories
-    };
-  }
-
-  function normalizeCategory(category) {
-    const nominees = [...(category.nominees || [])]
-      .map((nominee) => ({
-        ...nominee,
-        votes: Number(nominee.votes || 0),
-        pct: Number(nominee.pct || 0)
-      }))
-      .sort((a, b) => b.votes - a.votes);
-    const total = Number(category.total ?? nominees.reduce((sum, n) => sum + n.votes, 0));
-    const best = nominees.length ? nominees[0].votes : 0;
-    const winners = best > 0 ? nominees.filter((n) => n.votes === best) : [];
-    return {
-      ...category,
-      total,
-      best,
-      winners,
-      nominees
-    };
-  }
-
-  function buildBarList(nominees, best, className) {
-    const list = element('ul', className);
-    let rank = 0;
-    let prevVotes = null;
-    nominees.forEach((nominee, idx) => {
-      if (nominee.votes !== prevVotes) {
-        rank = idx + 1;
-        prevVotes = nominee.votes;
-      }
-      const isTop = best > 0 && nominee.votes === best;
-      const row = element('li', 'bar-row' + (isTop ? ' is-top' : ''));
-      const meta = element('div', 'bar-meta');
-      const nameWrap = element('span', 'bar-name');
-      nameWrap.append(
-        element('span', 'bar-rank', '#' + rank),
-        document.createTextNode(nominee.name)
-      );
-      const value = element('span', 'bar-value', `${fmt.format(nominee.votes)} 票 · ${nominee.pct}%`);
-      meta.append(nameWrap, value);
-
-      const track = element('div', 'bar-track');
-      const fill = element('span', 'bar-fill');
-      const width = best > 0 ? Math.max(nominee.votes > 0 ? 4 : 0, (nominee.votes / best) * 100) : 0;
-      fill.style.width = width.toFixed(1) + '%';
-      track.append(fill);
-
-      row.append(meta, track);
-      list.append(row);
-    });
-    return list;
-  }
-
-  function renderGotySpotlight(goty) {
-    if (!goty) {
-      gotySpotlight.hidden = true;
-      gotySpotlight.replaceChildren();
-      return;
-    }
-    const lead = goty.winners[0] || goty.nominees[0];
-    gotySpotlight.hidden = false;
-    gotySpotlight.replaceChildren();
-
-    if (lead?.id) {
-      const backdrop = element('div', 'goty-backdrop');
-      backdrop.style.backgroundImage = `url("/covers/${encodeURIComponent(lead.id)}.jpg")`;
-      backdrop.setAttribute('aria-hidden', 'true');
-      gotySpotlight.append(backdrop);
-    }
-
-    const inner = element('div', 'goty-inner');
-
-    const visual = element('div', 'goty-visual' + (lead?.id === 'gta6' ? ' is-wide' : ''));
-    if (lead?.id) {
-      const img = document.createElement('img');
-      img.src = `/covers/${encodeURIComponent(lead.id)}.jpg`;
-      img.alt = lead.name + ' 封面';
-      img.onerror = () => {
-        img.onerror = null;
-        img.src = `/covers/previews/${encodeURIComponent(lead.id)}.jpg`;
-      };
-      visual.append(img);
-    }
-    visual.append(element(
-      'span',
-      'goty-crown-tag',
-      goty.winners.length > 1
-        ? '年度最佳游戏 · 并列第一'
-        : goty.winners.length === 1
-          ? '年度最佳游戏 · 票选第一'
-          : '年度最佳游戏'
-    ));
-
-    const copy = element('div', 'goty-copy');
-    const kicker = element('p', 'goty-kicker');
-    const enKicker = element('span', '', goty.en);
-    enKicker.lang = 'en';
-    kicker.append(element('span', '', '年度焦点奖项'), enKicker);
-
-    const heading = element(
-      'h2',
-      'goty-winner-name',
-      goty.winners.length ? goty.winners.map((n) => n.name).join(' / ') : '暂无得票'
-    );
-    heading.id = 'gotySpotlightHeading';
-
-    copy.append(kicker, heading);
-    if (goty.winners.length === 1 && goty.winners[0].en && goty.winners[0].en !== goty.winners[0].name) {
-      const enSub = element('p', 'goty-winner-en', goty.winners[0].en);
-      enSub.lang = 'en';
-      copy.append(enSub);
-    }
-
-    const tallyRow = element('div', 'goty-tally-row');
-    if (goty.winners.length) {
-      tallyRow.append(
-        element('strong', 'goty-tally-big', `${fmt.format(goty.best)} 票`),
-        element('span', 'goty-tally-pct', `得票率 ${goty.winners[0].pct}%`),
-        element('span', 'goty-tally-total', `本项累计 ${fmt.format(goty.total)} 票`)
-      );
-    } else {
-      tallyRow.append(element('span', 'goty-tally-total', '本项暂无投票记录'));
-    }
-    copy.append(tallyRow, buildBarList(goty.nominees, goty.best, 'goty-bars'));
-
-    inner.append(visual, copy);
-    gotySpotlight.append(inner);
+  function cover(nominee, className) {
+    const img = element('img', className);
+    img.src = '/covers/' + encodeURIComponent(nominee.id) + '.jpg';
+    img.alt = '';
+    img.addEventListener('error', () => { img.hidden = true; });
+    return img;
   }
 
   function renderAwardCard(category) {
-    const hasWinner = category.winners.length > 0;
-    const isTie = category.winners.length > 1;
-    const article = element('article', 'winner-card' + (hasWinner ? '' : ' is-empty'));
-
-    const banner = element('div', 'winner-banner');
-    if (hasWinner && category.winners[0].id) {
-      const bg = element('div', 'winner-banner-bg');
-      bg.style.backgroundImage = `url("/covers/previews/${encodeURIComponent(category.winners[0].id)}.jpg")`;
-      bg.setAttribute('aria-hidden', 'true');
-      banner.append(bg);
-    }
-
-    const covers = element('div', 'winner-covers');
-    if (hasWinner) {
-      for (const winner of category.winners.slice(0, 2)) {
-        const cover = element('img', 'winner-cover');
-        cover.src = `/covers/previews/${encodeURIComponent(winner.id)}.jpg`;
-        cover.alt = winner.name + ' 封面';
-        cover.loading = 'lazy';
-        cover.onerror = () => cover.remove();
-        covers.append(cover);
-      }
-    } else {
-      covers.append(element('div', 'winner-cover-placeholder', '暂无'));
-    }
-
-    const head = element('div', 'winner-head');
-    const headTop = element('div', 'winner-head-top');
-    const enTitle = element('p', 'winner-award-en', category.en);
-    enTitle.lang = 'en';
-    headTop.append(enTitle);
-    if (TAB_LABELS[category.tab]) {
-      headTop.append(element('span', 'winner-tab-pill', TAB_LABELS[category.tab]));
-    }
-    head.append(headTop, element('h3', 'winner-award-cn', category.cn));
-    banner.append(covers, head);
-
-    const main = element('div', 'winner-main');
-    const titleLine = element('div', 'winner-title-line');
-    titleLine.append(
-      element(
-        'span',
-        'winner-badge' + (isTie ? ' is-tie' : hasWinner ? '' : ' is-empty'),
-        !hasWinner ? '暂无得票' : isTie ? '并列第一' : '票选第一'
-      ),
-      element(
-        'strong',
-        'winner-names',
-        hasWinner ? category.winners.map((w) => w.name).join(' / ') : '本项暂无投票记录'
-      )
-    );
-    main.append(titleLine);
-
-    if (category.winners.length === 1 && category.winners[0].en && category.winners[0].en !== category.winners[0].name) {
-      const subEn = element('p', 'winner-sub-en', category.winners[0].en);
-      subEn.lang = 'en';
-      main.append(subEn);
-    }
-
-    if (hasWinner) {
-      const share = element('div', 'winner-share');
-      const numbers = element('div', 'winner-share-numbers');
-      numbers.append(
-        element('span', 'winner-share-primary', `${fmt.format(category.best)} 票 · ${category.winners[0].pct}%`),
-        element('span', 'winner-share-total', `共 ${fmt.format(category.total)} 票`)
-      );
-      const track = element('div', 'winner-share-track');
-      const fill = element('span', 'winner-share-fill');
-      fill.style.width = Math.max(4, Math.min(100, category.winners[0].pct)).toFixed(1) + '%';
-      track.append(fill);
-      share.append(numbers, track);
-      main.append(share);
-    }
-
+    const article = element('article', 'award-entry');
+    article.dataset.award = category.id;
     const details = element('details', 'winner-details');
     details.open = allExpanded;
-    const summary = element('summary', '', `查看全部 ${category.nominees.length} 项候选得票`);
-    details.append(summary, buildBarList(category.nominees, category.best, 'winner-ballots'));
-
-    article.append(banner, main, details);
+    const winner = category.winner;
+    const nominee = catalog.get(category.id)?.nominees.find(item => item.id === winner?.id);
+    const info = nominee?.details || {};
+    const feature = element('div', 'award-feature');
+    const heading = element('header', 'award-heading');
+    heading.append(
+      element('h3', 'award-category', category.cn),
+      element('p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票'))
+    );
+    if (winner?.en && winner.en !== winner.name) heading.append(element('p', 'award-original', winner.en));
+    feature.append(heading);
+    if (winner) {
+      const art = element('div', 'award-art');
+      const poster = cover(winner, 'award-thumb');
+      poster.alt = winner.name + '配图';
+      if (category.id !== 'goty') poster.loading = 'lazy';
+      art.append(poster);
+      feature.append(art);
+    }
+    const caption = element('div', 'award-caption');
+    const labels = { 'best-performance': '饰演角色', 'best-esports-athlete': '参赛项目', 'best-esports-team': '赛区',
+      'content-creator': '身份', 'best-user-creation': '创作团队' };
+    const studio = info.studio || nominee?.sub;
+    if (studio) caption.append(element('p', 'award-studio', (labels[category.id] || '制作公司') + ' · ' + studio));
+    if (winner) {
+      const metrics = element('div', 'award-metrics');
+      const tally = element('div', 'award-tally');
+      tally.append(
+        element('span', 'award-section-label', '社团得票'),
+        element('strong', 'award-tally-value', fmt.format(winner.votes)),
+        element('span', 'award-tally-unit', '票'),
+        element('span', 'award-tally-share', fmt.format(winner.pct) + '%')
+      );
+      metrics.append(tally);
+      if (info.score) {
+        const score = info.score;
+        const badge = element('a', 'award-score');
+        badge.href = score.source;
+        badge.target = '_blank';
+        badge.rel = 'noopener noreferrer';
+        const value = element('strong', 'award-score-value', String(score.value));
+        value.dataset.rating = score.value >= 75 ? 'positive' : score.value >= 50 ? 'mixed' : 'negative';
+        const emblem = element('img');
+        emblem.src = '/icons/metacritic.svg';
+        emblem.alt = '';
+        const source = element('span', 'award-score-source');
+        source.append(emblem, 'Metacritic', element('small', '', [score.platform,
+          score.criticReviewCount ? fmt.format(score.criticReviewCount) + ' 篇评测' : ''].filter(Boolean).join(' · ')));
+        badge.append(value, source);
+        metrics.append(badge);
+      } else if (info.metacriticPending) {
+        metrics.append(element('span', 'award-studio', 'Metacritic 暂无媒体分'));
+      }
+      caption.append(metrics);
+    }
+    const intro = info.officialIntro || info.storeIntro || nominee?.intro;
+    if (intro) {
+      const description = element('div', 'award-description');
+      description.append(element('h4', 'award-section-label', '简介'), element('p', 'award-intro', intro));
+      caption.append(description);
+    }
+    if (info.criticQuote?.text) {
+      const critic = info.criticQuote;
+      const media = element('figure', 'award-media');
+      const quote = element('blockquote', 'award-quote');
+      quote.cite = critic.source;
+      quote.append(element('q', '', critic.translationZh || critic.text));
+      if (critic.translationZh) {
+        const original = element('q', 'award-quote-original', critic.text);
+        original.lang = critic.lang || 'en';
+        quote.append(original);
+      }
+      const attribution = element('a', 'award-quote-source', critic.outlet);
+      attribution.href = critic.source;
+      attribution.target = '_blank';
+      attribution.rel = 'noopener noreferrer';
+      const byline = element('figcaption', 'award-quote-byline');
+      byline.append(element('span', 'award-section-label', '媒体短评'), attribution);
+      media.append(byline, quote);
+      caption.append(media);
+    }
+    feature.append(caption);
+    const summary = element('summary', 'award-line', '查看各候选得票');
+    const caret = element('img', 'award-caret');
+    caret.src = '/icons/chevron-right.svg';
+    caret.alt = '';
+    summary.append(caret);
+    const breakdown = element('ul', 'award-breakdown');
+    for (const nominee of category.nominees) {
+      const row = element('li');
+      row.append(element('span', nominee.id === winner?.id ? 'is-winner' : '', nominee.name),
+        element('span', '', fmt.format(nominee.votes) + ' 票 · ' + fmt.format(nominee.pct) + '%'));
+      breakdown.append(row);
+    }
+    details.append(summary, breakdown);
+    article.append(feature, details);
     return article;
   }
+
 
   function renderGrid() {
     if (!currentResults) return;
@@ -408,7 +248,7 @@
     waitTimer = setTimeout(loadResults, delay);
   }
 
-  function renderPublished(results) {
+  function renderPublished(results, preview) {
     clearTimers();
     hero.classList.remove('is-waiting');
     waitBox.hidden = true;
@@ -416,22 +256,19 @@
 
     const normalized = {
       ...results,
-      categories: (results.categories || []).map(normalizeCategory)
+      categories: (results.categories || []).map(category => normalizeCategory(category, preview))
     };
     currentResults = normalized;
 
     const publishedLabel = dateTime.format(normalized.publishedAt);
-    badgeText.textContent = '最终结果已揭晓';
-    status.textContent = `投票已于 ${publishedLabel}（北京时间）截止，以下为各奖项按得票数自动统计的最终获选名单。`;
+    badgeText.textContent = preview ? '测试预览 · 模拟票数' : '结果已揭晓';
+    status.textContent = preview ? '以下为模拟揭晓结果。' : '溯游工作室年度游戏票选获选名单。';
 
     document.querySelector('#resultsVotes').textContent = fmt.format(normalized.totalVotes);
     document.querySelector('#resultsVoters').textContent = fmt.format(normalized.voters);
     document.querySelector('#resultsAwardCount').textContent = fmt.format(normalized.categories.length);
     document.querySelector('#resultsPublishedAt').textContent = publishedLabel;
     summaryEl.hidden = false;
-
-    const goty = normalized.categories.find((category) => category.id === 'goty');
-    renderGotySpotlight(goty);
 
     updateTabCounts(normalized.categories);
     boardEl.hidden = false;
@@ -449,23 +286,30 @@
         badgeText.textContent = '待揭晓 · ' + deadlineLabel;
         status.textContent = `投票进行中，将于 ${deadlineLabel}（北京时间）截止并按票数自动揭晓全部 30 个奖项获选名单。`;
         summaryEl.hidden = true;
-        gotySpotlight.hidden = true;
         boardEl.hidden = true;
         startCountdownToReveal(payload.availableAt, payload.serverNow);
         return;
       }
       if (!response.ok || !payload) throw new Error('Results unavailable');
-      let results = payload.results;
-      if (!results) {
-        results = await loadCloudFallback(payload.publishedAt || payload.availableAt);
-      }
+      const results = payload.results;
       if (!results) {
         badgeText.textContent = '正在统计最终票数';
         status.textContent = '投票已截止，正在汇总最终票数，请稍候…';
         waitTimer = setTimeout(loadResults, 10000);
         return;
       }
-      renderPublished(results);
+      if (!catalog.size) {
+        try {
+          const metadata = await fetch('/api/state', { signal: AbortSignal.timeout(5000) });
+          if (metadata.ok) {
+            const { categories } = await metadata.json();
+            catalog = new Map(categories.map(category => [category.id, category]));
+          }
+        } catch {
+          // 资料暂不可用时仍展示已揭晓的票数和获选者。
+        }
+      }
+      renderPublished(results, payload.preview);
     } catch {
       badgeText.textContent = '加载失败';
       status.textContent = '暂时无法加载票选结果，请点击下方按钮重试。';
