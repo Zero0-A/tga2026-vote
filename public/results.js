@@ -58,6 +58,11 @@
   function renderAwardCard(category) {
     const article = element('article', 'award-entry');
     article.dataset.award = category.id;
+    article.dataset.group = category.tab;
+    const masthead = element('header', 'award-masthead');
+    const englishCategory = element('p', 'award-category-en', category.en);
+    englishCategory.lang = 'en';
+    masthead.append(element('h3', 'award-category', category.cn), englishCategory);
     const details = element('details', 'winner-details');
     details.open = allExpanded;
     const winner = category.winner;
@@ -65,10 +70,7 @@
     const info = nominee?.details || {};
     const feature = element('div', 'award-feature');
     const heading = element('header', 'award-heading');
-    heading.append(
-      element('h3', 'award-category', category.cn),
-      element('p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票'))
-    );
+    heading.append(element('p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票')));
     if (winner?.en && winner.en !== winner.name) heading.append(element('p', 'award-original', winner.en));
     feature.append(heading);
     if (winner) {
@@ -155,7 +157,7 @@
       breakdown.append(row);
     }
     details.append(summary, breakdown);
-    article.append(feature, details);
+    article.append(masthead, feature, details);
     return article;
   }
 

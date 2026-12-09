@@ -23,8 +23,26 @@
 .results-expand-btn { min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--mint); font-size: 12px; }
 .results-tabs { position: static; flex-wrap: wrap; margin-bottom: 7px; }
 .results-grid { display: grid; margin-top: 12px; }
-.award-entry { min-width: 0; padding: clamp(26px, 4vw, 54px) 0 18px; border-top: 1px solid var(--line); }
-.award-entry[data-award="goty"] { border-top: 2px solid var(--mint); }
+.award-entry {
+  --award-accent: #ddc4f8;
+  min-width: 0;
+  padding: clamp(20px, 3.2vw, 40px) 0 clamp(20px, 3vw, 36px);
+  border-top: 1px solid var(--line);
+}
+.award-entry[data-group="production"] { --award-accent: #f1c8e8; }
+.award-entry[data-group="esports"] { --award-accent: #99e5d7; }
+.award-entry[data-award="goty"] { --award-accent: var(--mint); }
+.award-masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding-left: clamp(9px, 1.5vw, 16px);
+  margin-bottom: clamp(15px, 2.3vw, 28px);
+  border-inline-start: 3px solid var(--award-accent);
+}
+.award-category { color: var(--award-accent); font-size: clamp(25px, 3.4vw, 48px); line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
+.award-category-en { color: var(--muted); font: 750 clamp(12px, 1.35vw, 17px)/1.15 var(--display); letter-spacing: .07em; text-transform: uppercase; }
 .award-feature {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr);
@@ -38,8 +56,7 @@
 .award-thumb { display: block; width: auto; max-width: 100%; height: auto; max-height: 490px; object-fit: contain; border-radius: 4px; }
 .award-heading { grid-area: title; min-width: 0; }
 .award-caption { grid-area: copy; min-width: 0; max-width: 62ch; }
-.award-category { color: var(--mint); font-size: 14px; font-weight: 750; }
-.award-name { margin-top: 6px; color: var(--text); font-weight: 800; font-size: clamp(27px, 3.6vw, 50px); line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; }
+.award-name { color: var(--text); font-weight: 800; font-size: clamp(23px, 2.8vw, 40px); line-height: 1.13; text-wrap: balance; overflow-wrap: anywhere; }
 .award-original { margin-top: 5px; color: var(--highlight); font-size: clamp(14px, 1.6vw, 19px); }
 .award-studio { margin-top: 0; color: var(--muted); font-size: 13px; }
 .award-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 16px; padding: 10px 12px; background: #dfcff70b; }
@@ -76,6 +93,7 @@
 .award-breakdown .is-winner { color: var(--mint); }
 
 @media (max-width: 720px) {
+  .award-masthead { display: grid; }
   .results-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 10px 14px; }
   .results-body .site-nav-sections a:first-child { display: none; }
 }
