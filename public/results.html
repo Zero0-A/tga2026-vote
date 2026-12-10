@@ -81,7 +81,7 @@
         <div>
           <h2 id="allAwardsHeading">其他奖项</h2>
         </div>
-        <button class="results-expand-btn" type="button" id="toggleAllDetails" aria-pressed="false">展开全部得票明细</button>
+        <p class="results-board-hint">点击任意奖项查看介绍、链接与得票明细</p>
       </div>
 
       <div class="tabs results-tabs" id="resultsTabs" role="tablist" aria-label="按奖项分类筛选">
@@ -94,6 +94,31 @@
       <div id="resultsAwards" class="results-grid" role="tabpanel"></div>
     </section>
   </main>
+
+  <dialog class="award-subview" id="awardSubview" aria-labelledby="subviewCategory">
+    <header class="subview-head">
+      <button class="subview-back" id="subviewClose" type="button" aria-label="返回奖项列表">
+        <img class="ui-icon" src="/icons/chevron-left.svg" alt="" width="16" height="16" />
+        <span>返回列表</span>
+      </button>
+      <div class="subview-head-titles">
+        <p class="subview-en" id="subviewCategoryEn" lang="en"></p>
+        <h2 class="subview-title" id="subviewCategory"></h2>
+      </div>
+      <span class="subview-total" id="subviewTotal"></span>
+    </header>
+    <div class="subview-body" id="subviewBody"></div>
+    <footer class="subview-foot">
+      <button class="subview-nav-btn" id="subviewPrev" type="button">
+        <img class="ui-icon" src="/icons/chevron-left.svg" alt="" width="15" height="15" />
+        <span id="subviewPrevLabel">上一个奖项</span>
+      </button>
+      <button class="subview-nav-btn" id="subviewNext" type="button">
+        <span id="subviewNextLabel">下一个奖项</span>
+        <img class="ui-icon" src="/icons/chevron-right.svg" alt="" width="15" height="15" />
+      </button>
+    </footer>
+  </dialog>
 
   <footer class="footer">
     <div class="footer-inner">
