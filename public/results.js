@@ -324,7 +324,9 @@
     document.querySelector('#resultsPublishedAt').textContent = publishedLabel;
     summaryEl.hidden = false;
 
-    directoryCategories = normalized.categories.filter(category => category !== featured);
+    directoryCategories = normalized.categories
+      .filter(category => category !== featured)
+      .sort((a, b) => b.total - a.total);
     updateTabCounts(directoryCategories);
     boardEl.hidden = false;
     renderGrid();
