@@ -8,6 +8,7 @@ const test = require('node:test');
 
 const {
   DEFAULT_VOTING_DEADLINE_AT,
+  DEFAULT_CLOUD_ENDPOINT,
   resolveDeadlineMs,
   buildResultsFromTallies,
   ensurePublished
@@ -51,6 +52,9 @@ test('default voting deadline is 2026-12-10 21:00 Beijing time', () => {
   assert.equal(DEFAULT_VOTING_DEADLINE_AT, '2026-12-10T21:00:00+08:00');
   assert.equal(resolveDeadlineMs(), Date.parse('2026-12-10T21:00:00+08:00'));
   assert.equal(resolveDeadlineMs('invalid-date'), Date.parse('2026-12-10T21:00:00+08:00'));
+  const oldDeadline = '2026-12-10T00:00:00+08:00';
+  assert.equal(resolveDeadlineMs(oldDeadline, DEFAULT_CLOUD_ENDPOINT + '/'), Date.parse(DEFAULT_VOTING_DEADLINE_AT));
+  assert.equal(resolveDeadlineMs(oldDeadline, 'http://127.0.0.1:3001'), Date.parse(oldDeadline));
 });
 
 test('buildResultsFromTallies sorts nominees and resolves single, tied and empty winners', () => {
@@ -80,6 +84,35 @@ test('buildResultsFromTallies sorts nominees and resolves single, tied and empty
   const empty = results.categories.find((c) => c.id === 'empty-award');
   assert.deepEqual(empty.winners, []);
   assert.equal(empty.total, 0);
+});
+
+test('publication waits for complete consistent vote counts, then retries the same 37 votes', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'suyou-final-tally-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const complete = { totalVotes: 37, voters: 14, categories: { goty: 37 }, tallies: { goty: { alpha: 22, beta: 15 } } };
+  const publish = summary => ensurePublished({
+    now: Date.parse(DEFAULT_VOTING_DEADLINE_AT), availableAt: Date.parse(DEFAULT_VOTING_DEADLINE_AT),
+    archiveDir: dir, categories: sampleCategories, fetchSummary: async () => summary
+  });
+  for (const invalid of [
+    { ...complete, tallies: undefined }, { ...complete, tallies: { goty: { alpha: 22 } } },
+    { ...complete, categories: { goty: 36, 'tie-award': 1 } },
+    { ...complete, tallies: { ...complete.tallies, unknown: { extra: 1 } } },
+    { ...complete, tallies: { goty: { alpha: 37, extra: 2 } } },
+    { ...complete, tallies: { goty: { alpha: 38, beta: -1 } } },
+    { ...complete, tallies: { goty: { alpha: 21.5, beta: 15.5 } } },
+    { totalVotes: null, voters: 0, tallies: {} }, { totalVotes: 0, voters: 0, tallies: [] }
+  ]) {
+    const attempt = await publish(invalid);
+    assert.ok(attempt.error);
+    assert.equal(attempt.publication, null);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+  const published = (await publish(complete)).publication;
+  assert.equal(published.totalVotes, 37);
+  assert.deepEqual(published.categories[0].nominees.map(n => n.votes), [22, 15, 0]);
+  assert.deepEqual(readPublication(dir), published);
+  assert.equal(buildResultsFromTallies(sampleCategories, { totalVotes: 0, voters: 0, tallies: {} }).totalVotes, 0);
 });
 
 test('ensurePublished waits until deadline, skips freezing on cloud error, and publishes once available', async (t) => {

@@ -707,6 +707,7 @@ import { renderShareCard } from './share-card.js';
       };
     }
 
+    if (hasPgCode(error, 'PVT01')) return { closed: true, ...clock };
     if (hasPgCode(error, '23505')) {
       const [summary, mine] = await Promise.all([fetchCloudSummary(), fetchMyVotes()]);
       applySummaryTo(ui.data, summary);

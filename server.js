@@ -14,12 +14,13 @@ const nomineeVideos = require('./data/nominee-videos.json');
 const { deviceFromHeaders, emptyAnalytics, recordVisit, reportAnalytics } = require('./data/analytics');
 const { DAY_MS, dayKey, nextDayAt, ballotHistory, ballotForDay } = require('./data/ballots');
 const { recordAwardOpen, reportAwardActivity } = require('./data/award-activity');
-const { createArchive, readArchive, listArchives, archiveCsv, readPublication, publishArchive } = require('./data/archives');
+const { createArchive, readArchive, listArchives, archiveCsv, readPublication } = require('./data/archives');
 const {
   DEFAULT_VOTING_DEADLINE_AT,
   DEFAULT_CLOUD_ENDPOINT,
   DEFAULT_CLOUD_PUBLISHABLE_KEY,
   resolveDeadlineMs,
+  buildResultsFromTallies,
   fetchCloudSummary,
   ensurePublished
 } = require('./data/results');
@@ -33,15 +34,16 @@ const normalizePassword = (value) => String(value).normalize('NFKC');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COVER_DIR = path.join(PUBLIC_DIR, 'covers');
 const STORAGE_DIR = path.join(__dirname, 'storage');
-const DATA_FILE = process.env.DATA_FILE || path.join(STORAGE_DIR, 'votes.json');
-const ARCHIVE_DIR = DATA_FILE + '.archives';
 const CEREMONY_AT = '2026-12-11T08:30:00+08:00';
 const VOTING_DEADLINE_AT = process.env.VOTING_DEADLINE_AT || DEFAULT_VOTING_DEADLINE_AT;
-const RESULTS_AVAILABLE_AT = resolveDeadlineMs(VOTING_DEADLINE_AT);
 const CLOUD_ENDPOINT = process.env.CLOUD_ENDPOINT !== undefined
   ? process.env.CLOUD_ENDPOINT.trim()
   : DEFAULT_CLOUD_ENDPOINT;
+const RESULTS_AVAILABLE_AT = resolveDeadlineMs(VOTING_DEADLINE_AT, CLOUD_ENDPOINT);
 const CLOUD_PUBLISHABLE_KEY = process.env.CLOUD_PUBLISHABLE_KEY || DEFAULT_CLOUD_PUBLISHABLE_KEY;
+const LOCAL_RESULTS_PREVIEW = !CLOUD_ENDPOINT && HOST === '127.0.0.1' && process.env.RESULTS_DEMO === '1';
+const DATA_FILE = process.env.DATA_FILE || path.join(STORAGE_DIR, LOCAL_RESULTS_PREVIEW ? 'demo-votes.json' : 'votes.json');
+const ARCHIVE_DIR = DATA_FILE + (LOCAL_RESULTS_PREVIEW ? '.demo.archives' : '.archives');
 const SESSION_TTL = 12 * 60 * 60 * 1000; // 12 小时
 const MAX_TIMEOUT = 2147483647;
 const AUTO_PUBLISH_RETRY_MS = 30 * 1000;
@@ -94,7 +96,7 @@ async function ensureAutoPublished(now = Date.now(), { forceRetry = false } = {}
       archiveDir: ARCHIVE_DIR,
       categories,
       fetchSummary,
-      fallbackResults: () => resultSummary()
+      fallbackResults: LOCAL_RESULTS_PREVIEW ? resultSummary : null
     })
       .then((outcome) => {
         if (outcome.publication) {
@@ -434,7 +436,7 @@ async function handleApi(req, res, url) {
       await ensureAutoPublished(now);
     }
     return sendJson(res, open ? 200 : 403, {
-      preview: !CLOUD_ENDPOINT && HOST === '127.0.0.1' && process.env.RESULTS_DEMO === '1',
+      preview: LOCAL_RESULTS_PREVIEW,
       availableAt: RESULTS_AVAILABLE_AT,
       serverNow: now,
       publishedAt: publication?.publishedAt ?? (open ? RESULTS_AVAILABLE_AT : null),
@@ -510,20 +512,20 @@ async function handleApi(req, res, url) {
       });
     }
     if (req.method === 'POST') {
-      // 票数已迁至云端数据库，归档快照由后台页从云端汇总后提交
-      let body;
+      // 兼容旧后台发送的请求体，快照始终从服务端票源生成。
       try {
-        body = await readBody(req, 128 * 1024);
+        await readBody(req, 128 * 1024);
       } catch {
         return sendJson(res, 400, { error: '请求格式错误' });
       }
-      const results = body?.results;
-      const valid = results && Array.isArray(results.categories) &&
-        Number.isFinite(results.totalVotes) && Number.isFinite(results.voters) &&
-        results.categories.every((category) => category && typeof category.id === 'string' &&
-          Array.isArray(category.nominees) && category.nominees.every((nominee) =>
-            nominee && typeof nominee.id === 'string' && Number.isFinite(nominee.votes)));
-      if (!valid) return sendJson(res, 400, { error: '归档数据不完整，请刷新后重试。' });
+      let results;
+      try {
+        results = LOCAL_RESULTS_PREVIEW
+          ? resultSummary()
+          : buildResultsFromTallies(categories, await fetchCloudSummary(CLOUD_ENDPOINT, CLOUD_PUBLISHABLE_KEY));
+      } catch {
+        return sendJson(res, 503, { error: '暂时无法核对完整票数，请稍后重试归档。' });
+      }
       const archive = createArchive(ARCHIVE_DIR, results, null);
       return sendJson(res, 201, { archive });
     }
@@ -531,22 +533,17 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && pathname === '/api/admin/publish-results') {
     if (!isAdmin(req)) return sendJson(res, 401, { error: '未登录' });
-    if (publication) return sendJson(res, 409, { error: '结果已经公布。' });
-    if (Date.now() < RESULTS_AVAILABLE_AT) return sendJson(res, 409, { error: '投票将于 2026 年 12 月 10 日 21:00（北京时间）截止后公布结果。' });
+    if (Date.now() < RESULTS_AVAILABLE_AT) return sendJson(res, 409, { error: '投票截止后才能公布最终结果。' });
     let body;
     try {
       body = await readBody(req);
     } catch {
       return sendJson(res, 400, { error: '请求格式错误' });
     }
-    if (publication) return sendJson(res, 409, { error: '结果已经公布。' });
-    const archive = typeof body?.archiveId === 'string' && readArchive(ARCHIVE_DIR, body.archiveId);
-    if (!archive) return sendJson(res, 404, { error: '未找到归档' });
-    if (!archive.results || !Array.isArray(archive.results.categories)) {
-      return sendJson(res, 409, { error: '归档内容不完整，请重新归档。' });
-    }
-    publication = publishArchive(ARCHIVE_DIR, archive, Date.now());
-    return sendJson(res, 201, { id: publication.id, publishedAt: publication.publishedAt });
+    if (body?.archiveId != null) return sendJson(res, 409, { error: '历史归档仅供查阅，请刷新后台并重试公布最终结果。' });
+    const final = await ensureAutoPublished(Date.now(), { forceRetry: true });
+    if (!final) return sendJson(res, 503, { error: '最终票数尚未核对完成，系统将自动重试。' });
+    return sendJson(res, 200, { id: final.id, publishedAt: final.publishedAt });
   }
 
   const archivePath = pathname.match(/^\/api\/admin\/archives\/([^/]+)\/(results|backup)$/);

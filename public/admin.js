@@ -403,8 +403,8 @@
       return;
     }
     const list = $('#archiveList');
-    $('#archiveBtn').disabled = archiveBusy || !statsData.cloudBacked;
-    $('#archiveSource').textContent = statsData.cloudBacked ? '' : '请先刷新并连接云端，以获取可归档的票数。';
+    $('#archiveBtn').disabled = archiveBusy;
+    $('#retryPublishBtn').hidden = !data.canPublish;
     const locked = Boolean(data.publishedId) || Boolean(data.votingClosed);
     $('#resetBtn').disabled = locked || !cloud;
     $('#resetStatus').textContent = locked ? '投票已截止并公布结果，投票数据已锁定。' :
@@ -412,7 +412,7 @@
     $('#archiveStatus').textContent = data.publishedId
       ? '结果已于 ' + formatVoteTime.format(data.publishedAt || data.availableAt) + '（北京时间）公布，投票已结束。'
       : data.canPublish
-        ? '已到投票截止时间，可立即归档并正式公布结果。'
+        ? '投票已截止，正在核对最终票数。核对成功后会自动公布。'
         : '投票将于 ' + formatVoteTime.format(data.availableAt) + '（北京时间）截止并按票数自动公布结果。';
     const listKey = JSON.stringify([data.archives, data.publishedId, data.canPublish]);
     if (archiveListKey === listKey) return;
@@ -446,13 +446,6 @@
         link.href = '/results';
         link.textContent = '查看已公布结果';
         links.append(link);
-      } else if (data.canPublish && archive === data.archives[0]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn';
-        button.dataset.publishArchive = archive.id;
-        button.textContent = '正式公布';
-        links.append(button);
       }
       item.append(label, links);
       list.append(item);
@@ -619,36 +612,28 @@
   $('#archiveBtn').addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const feedback = $('#archiveFeedback');
-    if (archiveBusy || !statsData?.cloudBacked) return;
+    if (archiveBusy || !statsData) return;
     archiveBusy = true;
     button.disabled = true;
     feedback.textContent = '正在归档当前结果…';
-    const { categories, totalVotes, voters } = statsData;
-    const { ok, data } = await api('/api/admin/archives', {
-      method: 'POST',
-      body: JSON.stringify({ results: { categories, totalVotes, voters } })
-    });
+    const { ok, data } = await api('/api/admin/archives', { method: 'POST' });
     archiveBusy = false;
     if (!statsData) return;
     feedback.textContent = ok ? '归档完成，可下载结果 CSV。' : data.error || '归档失败，请重试。';
     if (ok) await loadArchives();
-    button.disabled = !statsData?.cloudBacked;
+    button.disabled = false;
   });
 
-  $('#archiveList').addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-publish-archive]');
-    if (!button || !confirm('公布这份归档后，公众可查看最终结果，投票将结束。确定公布吗？')) return;
+  $('#retryPublishBtn').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
     button.disabled = true;
-    const { ok, data } = await api('/api/admin/publish-results', {
-      method: 'POST',
-      body: JSON.stringify({ archiveId: button.dataset.publishArchive })
-    });
+    const { ok, data } = await api('/api/admin/publish-results', { method: 'POST' });
     if (ok) {
       await loadArchives();
     } else {
       $('#archiveStatus').textContent = data.error || '公布失败，请重试。';
-      button.disabled = false;
     }
+    button.disabled = false;
   });
 
   function downloadCsv(filename, lines) {
