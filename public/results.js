@@ -187,15 +187,7 @@
       poster.width = wideCover ? 1440 : 1080;
       poster.height = wideCover ? 810 : 1080;
       if (wideCover) feature.classList.add('has-wide-cover');
-      const artHint = element('span', 'award-art-hint');
-      artHint.append(document.createTextNode('点击封面查看详情'));
-      const arrow = element('img', 'ui-icon');
-      arrow.src = '/icons/chevron-right.svg';
-      arrow.alt = '';
-      arrow.width = 13;
-      arrow.height = 13;
-      artHint.append(arrow);
-      artBtn.append(poster, artHint);
+      artBtn.append(poster);
       artBtn.addEventListener('click', () => openAwardSubview(category.id, { trigger: artBtn }));
       feature.append(artBtn);
     }
@@ -261,25 +253,19 @@
 
     const foot = element('div', 'award-tile-foot');
     if (winner) {
-      const tally = element('span', 'award-tile-tally');
-      tally.append(
-        element('strong', '', fmt.format(winner.votes) + ' 票'),
+      const stats = element('div', 'award-tile-stats');
+      stats.append(
+        element('strong', 'award-tile-votes', fmt.format(winner.votes) + ' 票'),
         element('span', 'award-tile-pct', fmt.format(winner.pct) + '%')
       );
-      foot.append(tally);
+      const track = element('div', 'award-tile-bar');
+      const fill = element('div', 'award-tile-bar-fill');
+      fill.style.width = Math.max(4, Math.min(100, Number(winner.pct) || 0)) + '%';
+      track.append(fill);
+      foot.append(stats, track);
     } else {
-      foot.append(element('span', 'award-tile-tally is-muted', '暂无有效票'));
+      foot.append(element('span', 'award-tile-empty-tally', '暂无有效票'));
     }
-
-    const more = element('span', 'award-tile-more');
-    more.append(document.createTextNode('详情'));
-    const caret = element('img', 'ui-icon');
-    caret.src = '/icons/chevron-right.svg';
-    caret.alt = '';
-    caret.width = 13;
-    caret.height = 13;
-    more.append(caret);
-    foot.append(more);
 
     body.append(foot);
     btn.append(media, body);
