@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>溯游工作室 · 2026 年度游戏票选</title>
+  <meta name="description" content="从 TGA 2026 官方提名中，投出溯游工作室的年度最佳。" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="icon" type="image/webp" href="/brand/suyou-editorial.webp" />
+</head>
+<body>
+  <header class="topbar site-topbar">
+    <div class="topbar-inner">
+      <button id="recruitOpen" class="brand" type="button" aria-haspopup="dialog" aria-controls="recruitDialog" aria-label="溯游工作室招新">
+        <img class="site-brand-emblem" src="/brand/suyou-fold.svg" width="29" height="29" alt="" />
+        <span class="site-brand-name">
+          <span class="brand-mark">溯游工作室</span>
+          <span class="brand-text" lang="en">SUYO STUDIO</span>
+        </span>
+      </button>
+      <nav class="topnav" aria-label="网站导航">
+        <div class="site-nav-sections">
+          <a href="#categories">奖项列表</a>
+          <a href="#about">活动说明</a>
+        </div>
+        <div class="site-nav-tools">
+          <a class="tga-link" href="https://thegameawards.com/nominees" target="_blank" rel="noopener noreferrer" aria-label="前往 TGA 官网">
+            <svg class="tga-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 5 4m9-6h4v2a4 4 0 0 1-5 4M12 13v5m-4 3 1-3h6l1 3z"/>
+            </svg>
+            <span class="tga-label">TGA 官网</span>
+          </a>
+          <button class="site-share" id="sharePage" type="button" aria-haspopup="dialog" aria-controls="shareDialog">
+            <img class="ui-icon" src="/icons/external-link.svg" alt="" width="16" height="16" />
+            分享
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-stage">
+        <div class="hero-grid">
+          <h1><span class="hero-year">2026</span> <span class="hero-title">年度游戏票选</span></h1>
+          <p class="hero-sub">从 TGA 2026 提名中，选出溯游工作室的年度最佳。</p>
+          <button id="hero-vote" class="hero-cta button-primary" aria-haspopup="dialog" type="button" disabled>投票给年度最佳游戏 <img class="ui-icon" src="/icons/arrow-up-right.svg" alt="" width="18" height="18" /></button>
+        </div>
+        <img class="hero-art" src="/brand/suyou-awards-stage.jpg" alt="" fetchpriority="high" width="1672" height="941" />
+      </div>
+
+      <div class="hero-meta">
+        <div class="hero-stats">
+          <div class="stat">
+            <span class="stat-value" id="statVotes">--</span>
+            <span class="stat-label">累计票数</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="statVoters">--</span>
+            <span class="stat-label" title="按参与投票的浏览器估算">参与人数</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="statCats">30</span>
+            <span class="stat-label">奖项数</span>
+          </div>
+        </div>
+
+        <div class="hero-schedule">
+          <div class="countdown">
+            <span class="countdown-label" id="countdownLabel">距离投票截止与结果公布</span>
+            <div class="countdown-boxes" id="countdown">
+              <div class="cd-box"><span id="cdD">--</span><em>天</em></div>
+              <div class="cd-box"><span id="cdH">--</span><em>时</em></div>
+              <div class="cd-box"><span id="cdM">--</span><em>分</em></div>
+              <div class="cd-box"><span id="cdS">--</span><em>秒</em></div>
+            </div>
+          </div>
+          <p class="results-announcement">
+            <span id="resultsAnnouncement">投票截止至 <strong>12 月 10 日 21:00</strong>，届时按票数自动公布。</span>
+            <button class="results-locked" id="resultsLocked" type="button" disabled>12 月 10 日 21:00 自动开放</button>
+            <a class="about-source" id="resultsLink" href="/results" hidden>查看票选结果</a>
+          </p>
+        </div>
+      </div>
+
+      <section class="hero-nominees" aria-labelledby="hero-award-title">
+        <div class="hero-nominees-head">
+          <h2 id="hero-award-title">年度最佳游戏 <span lang="en">Game of the Year</span></h2>
+          <button id="hero-award" type="button" aria-haspopup="dialog" disabled>进入投票 <img class="ui-icon" src="/icons/arrow-up-right.svg" alt="" width="18" height="18" /></button>
+        </div>
+        <ul id="hero-nominee-list" class="hero-nominee-list"></ul>
+      </section>
+
+    </section>
+
+    <section class="board" id="categories" aria-labelledby="categoriesTitle">
+      <div class="board-head">
+        <div>
+          <h2 id="categoriesTitle" tabindex="-1">奖项总览</h2>
+          <p>每人每天每个奖项限投一票（北京时间 00:00 重置），投票将于 12 月 10 日 21:00 截止并自动公布结果。</p>
+        </div>
+      </div>
+
+      <div class="award-progress" id="awardProgress">
+        <p id="todayVoteProgress" role="status">今日已投 <strong id="todayVoteCount">—</strong></p>
+        <label><input type="checkbox" id="unvotedOnly" disabled />只看今日未投</label>
+      </div>
+
+      <div class="tabs" id="tabs" role="tablist" aria-label="奖项分类">
+        <button class="tab" id="tab-all" data-tab="all" type="button" role="tab" aria-controls="categoryGrid" aria-selected="true">全部 <span id="tabAllCount">30</span></button>
+        <button class="tab" id="tab-game" data-tab="game" type="button" role="tab" aria-controls="categoryGrid" aria-selected="false" tabindex="-1">游戏类</button>
+        <button class="tab" id="tab-esports" data-tab="esports" type="button" role="tab" aria-controls="categoryGrid" aria-selected="false" tabindex="-1">电竞类</button>
+        <button class="tab" id="tab-production" data-tab="production" type="button" role="tab" aria-controls="categoryGrid" aria-selected="false" tabindex="-1">制作类</button>
+      </div>
+
+      <div class="grid" id="categoryGrid" role="tabpanel" aria-labelledby="tab-all">
+        <div class="loading">正在加载奖项数据…</div>
+      </div>
+    </section>
+
+    <section class="about" id="about">
+      <div class="about-card">
+        <h2>关于本次票选</h2>
+        <p>溯游工作室发起这场社团票选，邀请大家从 <a class="about-source" href="https://thegameawards.com/nominees">TGA 2026 官方提名</a>中选出我们的年度最佳。</p>
+        <ul>
+          <li><span class="about-emphasis">投票规则</span> · 无需登录。每个奖项每天可投一票，投出后不可更改，投票资格于北京时间每天 00:00 重置；投票将于 2026 年 12 月 10 日 21:00（北京时间）截止。</li>
+          <li><span class="about-emphasis">结果公布</span> · 2026 年 12 月 10 日 21:00 投票截止后，将按各奖项得票数自动公布结果并开放结果页入口。本活动由溯游工作室独立举办，与 The Game Awards 官方无关。</li>
+          <li><span class="about-emphasis">投票统计</span> · 选票以匿名方式记录。「参与人数」按投过票的浏览器去重统计。</li>
+          <li><span class="about-emphasis">候选资料</span> · 游戏简介整理自公开资料，配图来自 TGA 提名页和发行商媒体页。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <p class="footer-studio">溯游工作室</p>
+        <p class="footer-event">2026 年度游戏票选</p>
+      </div>
+      <p class="footer-invite">想一起聊游戏、做游戏？欢迎加入<button class="footer-recruit" type="button" aria-haspopup="dialog" aria-controls="recruitDialog">溯游工作室</button>。</p>
+      <a class="footer-admin" href="/admin">后台</a>
+    </div>
+  </footer>
+
+  <dialog class="share-dialog" id="shareDialog" aria-labelledby="shareTitle">
+    <header class="share-head">
+      <h2 id="shareTitle">分享投票卡</h2>
+      <form method="dialog"><button type="submit" aria-label="关闭" autofocus><img class="ui-icon" src="/icons/x.svg" width="19" height="19" alt="" /></button></form>
+    </header>
+    <div class="share-preview" role="region" aria-label="投票卡预览" tabindex="0">
+      <img id="sharePoster" alt="" hidden />
+      <p id="shareProgress" role="status">正在生成投票卡…</p>
+    </div>
+    <div class="share-tools">
+      <button type="button" id="shareCopy">复制链接</button>
+      <a id="shareSave" download="我的投票.png" hidden>保存卡片</a>
+      <button type="button" id="shareFile" hidden>分享卡片</button>
+      <input id="shareUrl" aria-label="票选网址，可手动复制" type="url" readonly hidden />
+      <p id="shareStatus" role="status" class="share-status"></p>
+    </div>
+  </dialog>
+
+  <dialog class="recruit-dialog" id="recruitDialog" aria-labelledby="recruitTitle">
+    <div class="recruit-artwork" aria-hidden="true">
+      <div class="recruit-posters">
+        <div class="recruit-poster-set">
+          <img src="/covers/previews/007-first-light.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/pragmata.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/gta6.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/cairn.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/re-requiem.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/phantom-blade-zero.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/control-resonant.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/zelda-oot.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/forza-horizon-6.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/saros.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/mewgenics.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/mina-hollower.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/replaced.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/pokemon-pokopia.jpg" alt="" loading="lazy" width="128" height="128" />
+          <img src="/covers/previews/big-walk.jpg" alt="" loading="lazy" width="128" height="128" />
+        </div>
+      </div>
+    </div>
+    <div class="recruit-header">
+      <form method="dialog"><button class="recruit-close" type="submit" autofocus>返回</button></form>
+      <h2 id="recruitTitle">加入溯游工作室</h2>
+      <p>一起聊游戏，也一起做游戏。<br />扫码加入 QQ 迎新群。</p>
+    </div>
+    <img class="recruit-qr" src="/brand/suyou-recruit-qr.png" alt="溯游工作室招新 QQ 群二维码" width="676" height="676" loading="lazy" />
+    <div class="recruit-group">
+      <label for="recruitNumber">QQ 群号</label>
+      <div class="recruit-group-row">
+        <input id="recruitNumber" type="text" value="769481120" readonly />
+        <button id="recruitCopy" type="button" class="recruit-copy">复制群号</button>
+      </div>
+      <p id="recruitStatus" class="recruit-status" role="status"></p>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="modal" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <div>
+        <p class="modal-en" id="modalEn"></p>
+        <div class="modal-title-row">
+          <h2 class="modal-title" id="modalTitle" tabindex="-1"></h2>
+          <span class="modal-total" id="modalTotal"></span>
+        </div>
+      </div>
+      <button class="modal-close" type="button" data-close aria-label="返回奖项列表">
+        <img class="ui-icon" src="/icons/chevron-left.svg" alt="" width="18" height="18" />
+        <span>返回</span>
+      </button>
+    </div>
+    <div class="modal-body" id="modalBody" role="region" aria-label="候选详情" tabindex="0"></div>
+    <div class="ballot-footer">
+      <div class="ballot-rail" id="pickerDrawer" data-open="false">
+        <div class="picker-toolbar">
+          <button class="drawer-toggle" type="button" id="drawerToggle" aria-expanded="false" aria-controls="pickerSheet">
+            <span class="drawer-icon" aria-hidden="true"></span>
+            <span class="drawer-text">
+              <span id="nomineePosition" aria-live="polite"></span>
+              <span class="drawer-hint" id="drawerHint">展开提名</span>
+            </span>
+          </button>
+          <span class="picker-position" id="desktopNomineePosition" aria-live="polite"></span>
+          <div class="picker-nav" role="group" aria-label="上一位或下一位提名">
+            <button type="button" data-step="-1" aria-label="上一位提名"><img class="ui-icon" src="/icons/chevron-left.svg" alt="" width="20" height="20" /></button>
+            <button type="button" data-step="1" aria-label="下一位提名"><img class="ui-icon" src="/icons/chevron-right.svg" alt="" width="20" height="20" /></button>
+          </div>
+        </div>
+        <div class="picker-sheet" id="pickerSheet">
+          <div class="picker-sheet-inner">
+            <div class="nominee-picker" id="nomineePicker" role="group" aria-label="切换提名"></div>
+          </div>
+        </div>
+        <div class="picker-segments" id="pickerSegments" role="group" aria-label="提名进度"></div>
+      </div>
+      <div class="vote-dock">
+        <div class="ballot-status" tabindex="-1">
+          <span id="modalHint">每个奖项每日仅限一票</span>
+          <span class="modal-my" id="modalMy" aria-live="polite"></span>
+          <span id="modalNotice" class="modal-notice" role="status"></span>
+        </div>
+        <div id="ballotActions" class="ballot-actions"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="/vendor/workbuddy-cloud-sdk.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
