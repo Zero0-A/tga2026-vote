@@ -7,6 +7,7 @@
   const summaryEl = document.querySelector('#resultsSummary');
   const boardEl = document.querySelector('#resultsBoard');
   const tabsEl = document.querySelector('#resultsTabs');
+  const toggleAllBtn = document.querySelector('#toggleAllDetails');
   const awards = document.querySelector('#resultsAwards');
 
   const subview = document.querySelector('#awardSubview');
@@ -19,6 +20,9 @@
   const subviewNext = document.querySelector('#subviewNext');
   const subviewPrevLabel = document.querySelector('#subviewPrevLabel');
   const subviewNextLabel = document.querySelector('#subviewNextLabel');
+
+  const mobileQuery = window.matchMedia('(max-width: 720px)');
+  const isMobile = () => mobileQuery.matches;
 
   const fmt = new Intl.NumberFormat('zh-CN');
   const dateTime = new Intl.DateTimeFormat('zh-CN', {
@@ -40,11 +44,13 @@
 
   let waitTimer = null;
   let countdownTimer = null;
+  let publishedData = null;
+  let publishedPreview = false;
   let featuredCategory = null;
   let directoryCategories = [];
   let categoryById = new Map();
   let activeTab = 'all';
-  let activeAwardId = null;
+  let allExpanded = false;
   let lastTriggerEl = null;
   let catalog = new Map();
 
@@ -83,7 +89,7 @@
     return { winner, nominee, info };
   }
 
-  function renderAwardLinks(info) {
+  function renderAwardLinks(info, linkClass = '') {
     const links = element('div', 'award-links');
     const sources = [...(info.links || [])];
     if (info.metacritic && !info.score?.source) sources.push({ label: 'Metacritic', url: info.metacritic });
@@ -94,7 +100,7 @@
     for (const { label, url } of sources) {
       if (!label || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
       seen.add(url);
-      const link = element('a', 'award-link-pill', label);
+      const link = element('a', linkClass, label);
       link.href = url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -139,8 +145,118 @@
     return null;
   }
 
-  /* ---------- 主界面：首位年度最佳游戏精简卡片 ---------- */
-  function renderFeaturedGoty(category) {
+  /* ==================== PC 端：保持原始完整排版 ==================== */
+  function renderDesktopAwardCard(category) {
+    const featured = category.id === 'goty';
+    const article = element('article', 'award-entry');
+    article.dataset.award = category.id;
+    article.dataset.group = category.tab;
+    const masthead = element('header', 'award-masthead');
+    const englishCategory = element('p', 'award-category-en', category.en);
+    englishCategory.lang = 'en';
+    const categoryLabel = element(featured ? 'p' : 'h3', 'award-category', category.cn);
+    if (featured) categoryLabel.id = 'resultsAwardLabel';
+    masthead.append(categoryLabel, englishCategory);
+    const details = element('details', 'winner-details');
+    details.open = allExpanded;
+    const { winner, nominee, info } = getWinnerInfo(category);
+    const feature = element('div', 'award-feature');
+    const heading = element('header', 'award-heading');
+    const name = element(featured ? 'h1' : 'p', 'award-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票'));
+    if (featured) name.id = 'resultsTitle';
+    heading.append(name);
+    if (winner?.en && winner.en !== winner.name) heading.append(element('p', 'award-original', winner.en));
+    feature.append(masthead, heading);
+    if (winner) {
+      const art = element('div', 'award-art');
+      const poster = cover(winner, 'award-thumb');
+      poster.alt = winner.name + '配图';
+      const wideCover = winner.id === 'gta6';
+      poster.width = wideCover ? 1440 : 1080;
+      poster.height = wideCover ? 810 : 1080;
+      if (wideCover) feature.classList.add('has-wide-cover');
+      if (category.id !== 'goty') {
+        poster.loading = 'lazy';
+        poster.addEventListener('load', () => {
+          art.style.setProperty('--cover-image', 'url("' + poster.currentSrc + '")');
+        }, { once: true });
+      }
+      art.append(poster);
+      feature.append(art);
+    }
+    const caption = element('div', 'award-caption');
+    const studio = info.studio || nominee?.sub;
+    const credits = element('div', 'award-credits');
+    if (studio) {
+      const credit = element('p', 'award-studio');
+      credit.append(element('span', 'award-section-label', STUDIO_LABELS[category.id] || '制作公司'), studio);
+      credits.append(credit);
+    }
+    if (winner) {
+      const tally = element('div', 'award-tally');
+      if (featured) tally.id = 'resultsStatus';
+      tally.append(
+        element('span', 'award-section-label', '社团得票'),
+        element('strong', 'award-tally-value', fmt.format(winner.votes)),
+        element('span', 'award-tally-unit', '票'),
+        element('span', 'award-tally-share', '占本奖项 ' + fmt.format(winner.pct) + '%')
+      );
+      heading.append(tally);
+      const scoreBadge = renderScoreBadge(info);
+      if (scoreBadge) credits.append(scoreBadge);
+    }
+    if (credits.childElementCount) caption.append(credits);
+    const intro = info.officialIntro || info.storeIntro || nominee?.intro;
+    if (intro) {
+      const description = element('div', 'award-description');
+      description.append(element('h4', 'award-section-label', '简介'), element('p', 'award-intro', intro));
+      caption.append(description);
+    }
+    if (info.criticQuote?.text) {
+      const critic = info.criticQuote;
+      const media = element('figure', 'award-media');
+      const quote = element('blockquote', 'award-quote');
+      quote.cite = critic.source;
+      quote.append(element('q', '', critic.translationZh || critic.text));
+      if (critic.translationZh) {
+        const original = element('q', 'award-quote-original', critic.text);
+        original.lang = critic.lang || 'en';
+        quote.append(original);
+      }
+      const attribution = element('a', 'award-quote-source', critic.outlet);
+      attribution.href = critic.source;
+      attribution.target = '_blank';
+      attribution.rel = 'noopener noreferrer';
+      const byline = element('figcaption', 'award-quote-byline');
+      byline.append(element('span', 'award-section-label', '媒体短评'), attribution);
+      media.append(quote, byline);
+      caption.append(media);
+    }
+    const links = renderAwardLinks(info);
+    if (links.childElementCount) caption.append(links);
+    feature.append(caption);
+    const summary = element('summary', 'award-line', '查看各候选得票');
+    const caret = element('img', 'award-caret');
+    caret.src = '/icons/chevron-right.svg';
+    caret.alt = '';
+    summary.append(caret);
+    const breakdown = element('ul', 'award-breakdown');
+    for (const item of category.nominees) {
+      const row = element('li');
+      row.append(
+        element('span', item.id === winner?.id ? 'is-winner' : '', item.name),
+        element('span', '', fmt.format(item.votes) + ' 票 · ' + fmt.format(item.pct) + '%')
+      );
+      breakdown.append(row);
+    }
+    details.append(summary, breakdown);
+    caption.append(details);
+    article.append(feature);
+    return article;
+  }
+
+  /* ==================== 移动端：精简首屏 + 三列网格 + 子界面 ==================== */
+  function renderMobileGoty(category) {
     const { winner, nominee, info } = getWinnerInfo(category);
     const article = element('article', 'award-entry award-goty-card');
     article.dataset.award = category.id;
@@ -162,7 +278,6 @@
     if (winner?.en && winner.en !== winner.name) {
       heading.append(element('p', 'award-original', winner.en));
     }
-
     if (winner) {
       const tally = element('div', 'award-tally');
       tally.id = 'resultsStatus';
@@ -174,7 +289,6 @@
       );
       heading.append(tally);
     }
-
     feature.append(masthead, heading);
 
     if (winner) {
@@ -215,8 +329,7 @@
     return article;
   }
 
-  /* ---------- 主界面：其他奖项（三个一排精简卡片） ---------- */
-  function renderAwardTile(category) {
+  function renderMobileTile(category) {
     const { winner } = getWinnerInfo(category);
     const article = element('article', 'award-tile');
     article.dataset.award = category.id;
@@ -240,16 +353,9 @@
     const body = element('div', 'award-tile-body');
     const catWrap = element('div', 'award-tile-head');
     catWrap.append(element('h3', 'award-tile-category', category.cn));
-    const catEn = element('p', 'award-tile-category-en', category.en);
-    catEn.lang = 'en';
-    catWrap.append(catEn);
 
     const winnerName = element('p', 'award-tile-name', winner?.name || (category.total ? '获选者待确认' : '暂无有效票'));
     body.append(catWrap, winnerName);
-
-    if (winner?.en && winner.en !== winner.name) {
-      body.append(element('p', 'award-tile-original', winner.en));
-    }
 
     const foot = element('div', 'award-tile-foot');
     if (winner) {
@@ -274,7 +380,6 @@
     return article;
   }
 
-  /* ---------- 子界面：单个奖项完整详情页 ---------- */
   function getNavOrder() {
     const filtered = directoryCategories.filter(
       category => activeTab === 'all' || category.tab === activeTab
@@ -289,9 +394,6 @@
     subviewTotalEl.textContent = fmt.format(category.total || 0) + ' 票';
 
     const content = element('div', 'subview-content');
-    if (category.id === 'goty') content.classList.add('is-goty');
-
-    // 顶部获选作品展示（大图 + 名称 + 得票 + 制作方/评分）
     const heroBlock = element('div', 'subview-hero');
     if (winner) {
       const art = element('div', 'subview-art');
@@ -312,7 +414,6 @@
     if (winner?.en && winner.en !== winner.name) {
       meta.append(element('p', 'award-original', winner.en));
     }
-
     if (winner) {
       const tally = element('div', 'award-tally');
       tally.append(
@@ -340,7 +441,6 @@
     heroBlock.append(meta);
     content.append(heroBlock);
 
-    // 作品简介
     const intro = info.officialIntro || info.storeIntro || nominee?.intro;
     if (intro) {
       const section = element('section', 'subview-section');
@@ -348,7 +448,6 @@
       content.append(section);
     }
 
-    // 媒体短评
     if (info.criticQuote?.text) {
       const critic = info.criticQuote;
       const section = element('section', 'subview-section');
@@ -373,15 +472,13 @@
       content.append(section);
     }
 
-    // 相关链接
-    const links = renderAwardLinks(info);
+    const links = renderAwardLinks(info, 'award-link-pill');
     if (links.childElementCount) {
       const section = element('section', 'subview-section');
       section.append(element('h4', 'subview-section-title', '相关链接'), links);
       content.append(section);
     }
 
-    // 全部候选得票明细（带可视化得票条）
     const tallySection = element('section', 'subview-section');
     tallySection.append(element('h4', 'subview-section-title', '各候选得票明细'));
     const breakdown = element('ul', 'award-breakdown subview-breakdown');
@@ -406,7 +503,6 @@
     subviewBody.replaceChildren(content);
     subviewBody.scrollTop = 0;
 
-    // 更新底部上一个 / 下一个切换按钮
     const order = getNavOrder();
     const idx = order.findIndex(item => item.id === category.id);
     const prev = idx > 0 ? order[idx - 1] : null;
@@ -433,24 +529,19 @@
   }
 
   function openAwardSubview(categoryId, { trigger = null, syncHash = true, replaceHash = false } = {}) {
+    if (!isMobile()) return;
     const category = categoryById.get(categoryId);
     if (!category) return;
     if (trigger) lastTriggerEl = trigger;
     const alreadyOpen = subview.open;
-    activeAwardId = categoryId;
     renderAwardSubview(category);
-    if (!alreadyOpen) {
-      subview.showModal();
-    }
-    if (syncHash) {
-      syncUrlHash(categoryId, alreadyOpen || replaceHash);
-    }
+    if (!alreadyOpen) subview.showModal();
+    if (syncHash) syncUrlHash(categoryId, alreadyOpen || replaceHash);
     subviewClose.focus({ preventScroll: true });
   }
 
   function closeAwardSubview({ syncHash = true } = {}) {
     if (!subview.open) return;
-    activeAwardId = null;
     subview.close();
     if (syncHash && window.location.hash.startsWith('#award=')) {
       syncUrlHash(null, false);
@@ -463,36 +554,23 @@
   function readAwardIdFromHash() {
     const match = /^#award=([^&]+)$/.exec(window.location.hash || '');
     if (!match) return null;
-    try {
-      return decodeURIComponent(match[1]);
-    } catch {
-      return null;
-    }
+    try { return decodeURIComponent(match[1]); } catch { return null; }
   }
 
   subviewClose.addEventListener('click', () => closeAwardSubview());
-
   subview.addEventListener('cancel', (event) => {
     event.preventDefault();
     closeAwardSubview();
   });
-
   subview.addEventListener('click', (event) => {
     if (event.target === subview) closeAwardSubview();
   });
-
   subviewPrev.addEventListener('click', () => {
-    if (subviewPrev.dataset.target) {
-      openAwardSubview(subviewPrev.dataset.target, { replaceHash: true });
-    }
+    if (subviewPrev.dataset.target) openAwardSubview(subviewPrev.dataset.target, { replaceHash: true });
   });
-
   subviewNext.addEventListener('click', () => {
-    if (subviewNext.dataset.target) {
-      openAwardSubview(subviewNext.dataset.target, { replaceHash: true });
-    }
+    if (subviewNext.dataset.target) openAwardSubview(subviewNext.dataset.target, { replaceHash: true });
   });
-
   subview.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowLeft' && subviewPrev.dataset.target) {
       event.preventDefault();
@@ -505,19 +583,35 @@
 
   window.addEventListener('popstate', () => {
     const targetId = readAwardIdFromHash();
-    if (targetId && categoryById.has(targetId)) {
+    if (isMobile() && targetId && categoryById.has(targetId)) {
       openAwardSubview(targetId, { syncHash: false });
     } else if (subview.open) {
       closeAwardSubview({ syncHash: false });
     }
   });
 
+  function renderFeatured() {
+    if (!featuredCategory) return;
+    const stage = hero.querySelector('.results-hero-stage');
+    stage.classList.add('is-revealed');
+    const card = isMobile() ? renderMobileGoty(featuredCategory) : renderDesktopAwardCard(featuredCategory);
+    stage.replaceChildren(stage.querySelector('.results-eyebrow'), card);
+  }
+
   function renderGrid() {
     const filtered = directoryCategories.filter(
       category => activeTab === 'all' || category.tab === activeTab
     );
-    awards.replaceChildren(...filtered.map(renderAwardTile));
+    const renderer = isMobile() ? renderMobileTile : renderDesktopAwardCard;
+    awards.replaceChildren(...filtered.map(renderer));
   }
+
+  mobileQuery.addEventListener('change', () => {
+    if (!publishedData) return;
+    if (!isMobile() && subview.open) closeAwardSubview({ syncHash: false });
+    renderFeatured();
+    renderGrid();
+  });
 
   function updateTabCounts(categories) {
     const counts = { all: categories.length, game: 0, production: 0, esports: 0 };
@@ -559,6 +653,15 @@
     tabs[next].focus();
   });
 
+  toggleAllBtn.addEventListener('click', () => {
+    allExpanded = !allExpanded;
+    toggleAllBtn.setAttribute('aria-pressed', String(allExpanded));
+    toggleAllBtn.textContent = allExpanded ? '收起全部得票明细' : '展开全部得票明细';
+    for (const details of awards.querySelectorAll('.winner-details')) {
+      details.open = allExpanded;
+    }
+  });
+
   function startCountdownToReveal(availableAt, serverNow) {
     const offset = Number.isFinite(serverNow) ? serverNow - Date.now() : 0;
     const elD = document.querySelector('#rcdD');
@@ -596,6 +699,9 @@
     waitBox.hidden = true;
     retry.hidden = true;
 
+    publishedData = results;
+    publishedPreview = preview;
+
     const normalized = {
       ...results,
       categories: (results.categories || []).map(category => normalizeCategory(category, preview))
@@ -607,9 +713,7 @@
     featuredCategory = normalized.categories.find(category => category.id === 'goty') || null;
 
     if (featuredCategory) {
-      const stage = hero.querySelector('.results-hero-stage');
-      stage.classList.add('is-revealed');
-      stage.replaceChildren(stage.querySelector('.results-eyebrow'), renderFeaturedGoty(featuredCategory));
+      renderFeatured();
     } else {
       status.textContent = '各奖项的最终得票见下方名录。';
     }
@@ -627,9 +731,11 @@
     boardEl.hidden = false;
     renderGrid();
 
-    const hashAwardId = readAwardIdFromHash();
-    if (hashAwardId && categoryById.has(hashAwardId)) {
-      openAwardSubview(hashAwardId, { syncHash: false });
+    if (isMobile()) {
+      const hashAwardId = readAwardIdFromHash();
+      if (hashAwardId && categoryById.has(hashAwardId)) {
+        openAwardSubview(hashAwardId, { syncHash: false });
+      }
     }
   }
 
